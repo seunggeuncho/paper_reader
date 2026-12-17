@@ -1,0 +1,10 @@
+services:
+  paper-reader:
+    build: .
+    container_name: fdae-paper-reader
+    env_file: .env
+    ports:
+      - "55438:8080"
+    volumes:
+      - ./data:/srv/data        # DB(app.db)와 올린 PDF가 여기에 저장됩니다. 백업 대상
+    restart: unless-stopped

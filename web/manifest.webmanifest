@@ -1,0 +1,5 @@
+{
+ "name":"FDAE 논문 리더","short_name":"논문 리더","start_url":"/","scope":"/","display":"standalone",
+ "background_color":"#1f2a5c","theme_color":"#1f2a5c","lang":"ko",
+ "icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+}

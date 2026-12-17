@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDAE 논문 리더 — 관리자</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link href="fonts/pretendardvariable-dynamic-subset.css" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0f3;--pane:#fff;--ink:#111;--mute:#5b5f66;--line:#d9dce1;--navy:#1f2a5c;--acc:#ff4f00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Pretendard Variable",Pretendard,system-ui,sans-serif;word-break:keep-all}
+header{background:var(--navy);color:#fff;display:flex;align-items:center;gap:14px;padding:0 20px;height:60px}
+header b{font:800 24px Geist,sans-serif;letter-spacing:.04em}
+header span{opacity:.8}
+header a{margin-left:auto;color:#fff;opacity:.85}
+main{max-width:1240px;margin:0 auto;padding:18px 16px 60px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:14px}
+label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+input,select,button{font:inherit;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff}
+button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.kpi div{background:var(--pane);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:28px;line-height:1.15;color:var(--navy)}
+.kpi span{font-size:13px;color:var(--mute)}
+section{background:var(--pane);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+h2{font-size:17px;margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600;font-size:13px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.brow{display:grid;grid-template-columns:8em minmax(0,1fr) 5em;gap:8px;align-items:center;font-size:14px;margin:5px 0}
+.brow i{display:block;height:14px;border-radius:4px;background:var(--navy)}
+.brow em{font-style:normal;text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+.days{display:flex;align-items:flex-end;gap:3px;height:140px;padding-top:10px}
+.days div{flex:1;max-width:44px;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px;position:relative}
+.days div:hover::after{content:attr(data-t);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#111;color:#fff;font-size:12px;padding:3px 6px;border-radius:5px;white-space:nowrap}
+.err{color:#e5484d}.muted{color:var(--mute);font-size:13px}
+.tag{display:inline-block;padding:1px 7px;border-radius:99px;font-size:12px;background:#eef0f3}
+#msg{min-height:20px}
+.qcell{max-width:360px;overflow:hidden;text-overflow:ellipsis;cursor:pointer;color:var(--navy);text-decoration:underline dotted}
+.dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;padding:16px;z-index:50}
+.dlg>div{background:#fff;border-radius:14px;width:min(860px,100%);max-height:88vh;overflow:auto;padding:20px 22px}
+.dlg h3{margin:14px 0 6px;font-size:15px;color:var(--mute)}
+.dlg pre{white-space:pre-wrap;word-break:break-word;background:var(--bg);border-radius:8px;padding:12px;font:14px/1.6 "Pretendard Variable",Pretendard,sans-serif;margin:0}
+</style>
+</head>
+<body>
+<header><b>FDAE</b><span>논문 리더 · 관리자</span><a href="/">앱으로 돌아가기</a></header>
+<main>
+ <div id="pendTop"></div>
+ <div class="bar">
+  <label>시작일<input type="date" id="frm"></label>
+  <label>종료일<input type="date" id="to"></label>
+  <label>사용자<select id="user"><option value="">전체</option></select></label>
+  <label>질문·답변 검색<input id="qs" placeholder="단어 입력"></label>
+  <button class="pri" id="go">조회</button>
+  <button id="csv">CSV 내려받기</button>
+  <span class="muted" id="llm"></span>
+ </div>
+ <div class="kpi" id="kpi"></div>
+ <section><h2>사용자별 사용량</h2><div class="scroll"><table id="tu"></table></div></section>
+ <div class="grid2">
+  <section><h2>기능별</h2><div id="feat"></div></section>
+  <section><h2>날짜별 호출 수</h2><div class="days" id="days"></div><div class="muted" id="dayl"></div></section>
+ </div>
+ <section><h2>최근 AI 호출</h2><p class="muted" id="logNote">질문을 누르면 질문과 답변 전체를 봅니다. 토큰 수 옆의 ≈는 모델 서버가 개수를 알려 주지 않아 글자 수로 추정한 값입니다.</p><div class="scroll"><table id="tr"></table></div></section>
+ <section><h2>접속·활동 기록</h2><div class="scroll"><table id="te"></table></div></section>
+ <section id="pendSec" hidden style="border:2px solid var(--acc)"><h2>가입 승인 대기 <span id="pendN"></span></h2><div class="scroll"><table id="tp"></table></div></section>
+ <section><h2>계정 관리</h2>
+  <div class="bar"><label>아이디<input id="nu" placeholder="영문·숫자"></label><label>이름<input id="nn"></label><label>비밀번호<input id="np" type="password" placeholder="8자 이상"></label><label style="flex-direction:row;display:flex;align-items:center;gap:6px;height:40px"><input type="checkbox" id="na" style="height:auto"> 관리자</label><button class="pri" id="add">계정 만들기</button></div>
+  <div id="msg" class="muted"></div>
+  <div class="scroll"><table id="tm"></table></div>
+ </section>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>(n||0).toLocaleString('ko-KR');
+const dt=ts=>ts?new Date(ts*1000).toLocaleString('ko-KR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const EVT={signup:'가입 신청',login:'로그인',login_fail:'로그인 실패',upload:'파일 업로드',admin_add_user:'계정 생성',admin_update_user:'계정 변경'};
+const t=new Date();$('to').value=ymd(t);const f=new Date(t);f.setDate(f.getDate()-29);$('frm').value=ymd(f);
+async function J(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/';throw 0}if(r.status===403){document.querySelector('main').innerHTML='<section><h2>관리자만 볼 수 있습니다</h2></section>';throw 0}if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||r.status);return r.json()}
+const q=()=>`frm=${$('frm').value}&to=${$('to').value}${$('user').value?'&user='+$('user').value:''}${$('qs').value.trim()?'&q='+encodeURIComponent($('qs').value.trim()):''}`;
+async function load(){
+ const d=await J('/api/admin/usage?'+q());
+ if(!d.log_content)$('logNote').textContent='질문·답변 내용 기록이 꺼져 있습니다(.env의 LOG_CONTENT=false). 기능·토큰 수만 보입니다.';
+ $('llm').textContent=`AI: ${d.llm.provider==='anthropic'?'Claude API':'회사 모델'} · ${d.llm.model}${d.price.in||d.price.out?` · 단가 입력 $${d.price.in}/출력 $${d.price.out} (100만 토큰)`:''}`;
+ const T=d.per_user.reduce((a,u)=>({n:a.n+(u.n||0),i:a.i+(u.i||0),o:a.o+(u.o||0),c:a.c+(u.cost||0),e:a.e+(u.errors||0)}),{n:0,i:0,o:0,c:0,e:0});
+ const active=d.per_user.filter(u=>u.n).length;
+ $('kpi').innerHTML=[[fmt(T.n),'AI 호출'],[active+'명','사용한 사람'],[fmt(T.i),'입력 토큰'],[fmt(T.o),'출력 토큰'],[T.c?'$'+T.c.toFixed(2):'–','추정 비용'],[fmt(T.e),'실패한 호출']].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+ $('tu').innerHTML='<tr><th>사용자</th><th>이름</th><th class="n">호출</th><th class="n">입력 토큰</th><th class="n">출력 토큰</th><th class="n">추정 비용</th><th class="n">실패</th><th>마지막 사용</th></tr>'+d.per_user.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td class="n">${fmt(u.n)}</td><td class="n">${fmt(u.i)}</td><td class="n">${fmt(u.o)}</td><td class="n">${u.cost?'$'+u.cost.toFixed(2):'–'}</td><td class="n ${u.errors?'err':''}">${fmt(u.errors)}</td><td>${dt(u.last)}</td></tr>`).join('');
+ const mx=Math.max(1,...d.by_feature.map(x=>x.n));
+ $('feat').innerHTML=d.by_feature.map(x=>`<div class="brow"><span>${esc(x.feature)}</span><i style="width:${x.n/mx*100}%"></i><em>${fmt(x.n)}회</em></div>`).join('')||'<p class="muted">기록 없음</p>';
+ const md=Math.max(1,...d.daily.map(x=>x.n));
+ $('days').innerHTML=d.daily.map(x=>`<div style="height:${x.n/md*100}%" data-t="${x.d} · ${x.n}회 · ${fmt((x.i||0)+(x.o||0))} 토큰"></div>`).join('');
+ $('dayl').textContent=d.daily.length?`${d.daily[0].d} ~ ${d.daily[d.daily.length-1].d} · 막대에 마우스를 올리면 수치`:'기록 없음';
+ $('tr').innerHTML='<tr><th>시각</th><th>사용자</th><th>기능</th><th>질문</th><th>논문</th><th class="n">입력</th><th class="n">출력</th><th class="n">이미지</th><th class="n">소요</th><th>결과</th></tr>'+d.recent.map(r=>`<tr><td>${dt(r.ts)}</td><td>${esc(r.username)}</td><td><span class="tag">${esc(r.feature)}</span></td><td class="qcell" data-id="${r.id}" title="눌러서 질문·답변 보기">${esc((r.question||'(내용 없음)').slice(0,80))}</td><td title="${esc(r.paper)}">${esc((r.paper||'').slice(0,40))}</td><td class="n">${r.estimated?'≈':''}${fmt(r.in_tokens)}</td><td class="n">${r.estimated?'≈':''}${fmt(r.out_tokens)}</td><td class="n">${r.images||''}</td><td class="n">${(r.ms/1000).toFixed(1)}s</td><td class="${r.ok?'':'err'}">${r.ok?'성공':esc(r.error||'실패')}</td></tr>`).join('');
+ $('te').innerHTML='<tr><th>시각</th><th>사용자</th><th>활동</th><th>내용</th><th>IP</th></tr>'+d.events.map(e=>`<tr><td>${dt(e.ts)}</td><td>${esc(e.username||'')}</td><td class="${e.kind==='login_fail'?'err':''}">${esc(EVT[e.kind]||e.kind)}</td><td>${esc(e.detail)}</td><td>${esc(e.ip)}</td></tr>`).join('');
+}
+async function users(){
+ let L=await J('/api/admin/users');const sel=$('user').value;
+ $('user').innerHTML='<option value="">전체</option>'+L.map(u=>`<option value="${esc(u.id)}">${esc(u.username)} (${esc(u.name)})</option>`).join('');$('user').value=sel;
+ const P=L.filter(u=>u.pending);$('pendSec').hidden=!P.length;$('pendN').textContent=P.length+'명';
+ $('pendTop').innerHTML=P.length?`<section style="background:var(--acc);color:#fff;display:flex;align-items:center;gap:10px"><b>가입 승인을 기다리는 사람이 ${P.length}명 있습니다.</b><button onclick="document.getElementById('pendSec').scrollIntoView({behavior:'smooth'})" style="margin-left:auto">확인하기</button></section>`:'';
+ $('tp').innerHTML='<tr><th>신청 시각</th><th>아이디</th><th>이름</th><th></th></tr>'+P.map(u=>`<tr><td>${dt(u.created)}</td><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td><button class="pri" data-ok="${esc(u.id)}">승인</button> <button data-no="${esc(u.id)}">거절</button></td></tr>`).join('');
+ L=L.filter(u=>!u.pending);
+ $('tm').innerHTML='<tr><th>아이디</th><th>이름</th><th>권한</th><th>상태</th><th></th></tr>'+L.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td>${u.is_admin?'관리자':'사용자'}</td><td>${u.active?'사용 중':'<span class="err">꺼짐</span>'}</td><td><button data-pw="${esc(u.id)}">비밀번호 초기화</button> <button data-act="${esc(u.id)}" data-v="${u.active?0:1}">${u.active?'끄기':'켜기'}</button> <button data-adm="${esc(u.id)}" data-v="${u.is_admin?0:1}">${u.is_admin?'관리자 해제':'관리자로'}</button></td></tr>`).join('');
+}
+const post=(u,b)=>J(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+$('tm').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{
+ if(b.dataset.pw){const np=Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,6).toUpperCase();await post('/api/admin/users/'+b.dataset.pw,{password:np});$('msg').innerHTML=`새 비밀번호: <b>${np}</b> — 본인에게 전달하고, 로그인 후 바꾸게 하세요.`}
+ if(b.dataset.act)await post('/api/admin/users/'+b.dataset.act,{active:b.dataset.v==='1'});
+ if(b.dataset.adm)await post('/api/admin/users/'+b.dataset.adm,{admin:b.dataset.v==='1'});
+ users()}catch(err){$('msg').textContent=err.message||'실패'}};
+$('tp').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{
+ if(b.dataset.ok){await post('/api/admin/users/'+b.dataset.ok,{approve:true});$('msg').textContent='승인했습니다. 이제 로그인할 수 있습니다.'}
+ if(b.dataset.no){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='정말 거절';return}await post('/api/admin/users/'+b.dataset.no,{reject:true});$('msg').textContent='거절했습니다.'}
+ users()}catch(err){$('msg').textContent=err.message||'실패'}};
+$('add').onclick=async()=>{try{await post('/api/admin/users',{username:$('nu').value.trim(),name:$('nn').value.trim(),password:$('np').value,admin:$('na').checked});$('msg').textContent=`만들었습니다: ${$('nu').value}`;$('nu').value=$('nn').value=$('np').value='';$('na').checked=false;users()}catch(err){$('msg').textContent=err.message||'실패'}};
+$('tr').onclick=async e=>{const c=e.target.closest('[data-id]');if(!c)return;const d=await J('/api/admin/usage/'+c.dataset.id);
+ const w=document.createElement('div');w.className='dlg';w.innerHTML=`<div><div style="display:flex;gap:8px;align-items:center"><b style="flex:1;font-size:17px">${esc(d.name||d.username)} · ${esc(d.feature)}</b><button>닫기</button></div>
+ <p class="muted">${new Date(d.ts*1000).toLocaleString('ko-KR')} · ${esc(d.paper||'')} · ${esc(d.model)} · 입력 ${fmt(d.in_tokens)} / 출력 ${fmt(d.out_tokens)} 토큰</p>
+ <h3>질문</h3><pre>${esc(d.question||'(기록 없음)')}</pre><h3>답변</h3><pre>${esc(d.answer||'(기록 없음)')}</pre>${d.error?`<h3>오류</h3><pre class="err">${esc(d.error)}</pre>`:''}</div>`;
+ w.onclick=ev=>{if(ev.target===w||ev.target.tagName==='BUTTON')w.remove()};document.body.appendChild(w)};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.dlg').forEach(d=>d.remove())});
+$('qs').onkeydown=e=>{if(e.key==='Enter')load()};
+$('go').onclick=load;$('csv').onclick=()=>{location.href='/api/admin/usage.csv?'+q()};
+users().then(load).catch(()=>{});
+}
+</script>
+</body>
+</html>
