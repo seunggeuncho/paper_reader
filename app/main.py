@@ -353,8 +353,8 @@ async def stream_anthropic(msgs, images, meter):
             out.append({"role": "user", "content": content})
         else:
             out.append({"role": m["role"], "content": m["content"]})
-    payload = {"model": CFG["anthropic_model"], "max_tokens": CFG["max_tokens"], "messages": out, "stream": True,
-               "temperature": CFG["temperature"]}
+    # 최신 Claude 모델은 temperature를 받지 않음 → 보내지 않는다
+    payload = {"model": CFG["anthropic_model"], "max_tokens": CFG["max_tokens"], "messages": out, "stream": True}
     headers = {"x-api-key": CFG["anthropic_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
     async with httpx.AsyncClient(timeout=CFG["timeout"]) as cl:
         async with cl.stream("POST", "https://api.anthropic.com/v1/messages", json=payload, headers=headers) as r:
