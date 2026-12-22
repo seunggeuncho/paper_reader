@@ -13,7 +13,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}. ${String(d.getMo
 const uid8=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const CAT={problem:'문제',method:'방법',result:'결과',novelty:'새로움',limit:'한계'};
 const UCOL={y:'#ffd400',g:'#4cd964',b:'#5ac8fa',p:'#ff6fb5'};
-const TABS=[['sum','요약'],['tr','번역'],['ex','해설'],['gl','용어'],['ref','인용'],['memo','메모'],['qa','질문'],['ppt','PPT']];
+const TABS=[['sum','요약'],['tr','번역'],['ex','해설'],['gl','용어'],['ref','인용'],['memo','메모'],['qa','질문'],['ppt','PPT·자료']];
 const BUILTIN='pbfeb2025';
 let cap={};               // capabilities
 let D=null;               // open document
@@ -77,7 +77,7 @@ const errMsg=e=>e?.code==='rate_limited'?'요청이 많아 잠시 후 다시 시
 
 /* =============== documents =============== */
 let openTab=null, libFilter='all', libQ='';
-let cur=1, tab=ls.get('rv:tab','tr'), auto=ls.get('rv:auto',false), revealed={}, hits=[], refOut={}, refFocus=-1, att=null, capOn=false, capTarget=null, busy=false;
+let vp=1, cur=1, tab=ls.get('rv:tab','tr'), auto=ls.get('rv:auto',false), revealed={}, hits=[], refOut={}, refFocus=-1, att=null, capOn=false, capTarget=null, busy=false;
 const builtinRec=()=>({kind:'paper',id:BUILTIN,title:'Machine learning-enabled real-time anomaly detection for electron beam powder bed fusion additive manufacturing',authors:'Cannizzaro, Antonioni, Ponzio, Galati, Patti, Di Cataldo',venue:'J. Intelligent Manufacturing 36 (2025)',doi:'10.1007/s10845-024-02359-6',n:15,builtin:true,created:0,opened:0,lastPage:1,visited:[]});
 
 async function openPaper(rec){
@@ -101,13 +101,15 @@ async function openPaper(rec){
   d.hls=(await KV.list(rec.id,'hl')).filter(Boolean);
   d.chat=(await KV.get(rec.id,'misc','chat'))||[];
   d.deck=(await KV.get(rec.id,'misc','deck'))||null;
+  d.files=((await KV.list(rec.id,'file'))||[]).filter(Boolean).sort((a,b)=>b.t-a.t);
  }catch(e){$('pages').innerHTML=`<p style="padding:40px;text-align:center">열지 못했습니다: ${esc(e.message||e)}</p>`;return}
  $('tabs').style.visibility='';$('app').classList.remove('empty');D=d;rec.opened=Date.now();KV.saveRec(rec);ls.set('rv:last',rec.id);if(openTab){tab=openTab;openTab=null}else if(rec.tab)tab=rec.tab;stats();
  revealed={};hits=[];refOut={};refFocus=-1;$('find').value='';$('sres').classList.remove('show');
- buildPages();cur=Math.min(rec.lastPage||1,D.n);
+ buildPages();cur=vp=Math.min(rec.lastPage||1,D.n);window.snapReset&&snapReset();
  onPage();setHeader();render();
  requestAnimationFrame(()=>{$('pg'+cur)?.scrollIntoView({block:'start'})});
  if(!rec.builtin&&!D.ai)analyze();
+ else if(!rec.builtin&&autoTrOn()&&!analyzing)setTimeout(()=>{if(D===d)translateAll(true)},800);
 }
 async function loadPdf(d,buf){
  const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
@@ -138,7 +140,7 @@ async function showLib(){
    return `<div class="card" data-id="${esc(r.id)}"><div class="ch"><div class="ct"><b>${esc(r.title)}</b><small>${esc([r.authors,r.venue].filter(Boolean).join(' · '))}${r.builtin?' · 예시 논문':''}</small></div>${r.done?'<span class="badge">리뷰 완료</span>':''}</div>
    <div class="cm"><span>${r.n||'?'}쪽 중 ${r.visited?.length||0}쪽 읽음 · ${r.lastPage||1}쪽에서 멈춤</span><span>${when?'마지막 '+new Date(when).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'아직 안 읽음'}</span></div>
    <div class="prog"><i style="width:${pct}%"></i></div>
-   <div class="scs">${chip(st.hl,'하이라이트','memo')}${chip(st.note,'메모','memo')}${chip(st.q,'질문','qa')}${chip(st.tr,'번역','tr')}${chip(st.slides,'PPT 장표','ppt')}${!(st.hl||st.q||st.tr||st.slides)?'<span class="note">아직 기록 없음</span>':''}</div>
+   <div class="scs">${chip(st.hl,'하이라이트','memo')}${chip(st.note,'메모','memo')}${chip(st.q,'질문','qa')}${chip(st.tr,'번역','tr')}${chip(st.slides,'PPT 장표','ppt')}${chip(st.files,'리뷰 자료','ppt')}${!(st.hl||st.q||st.tr||st.slides||st.files)?'<span class="note">아직 기록 없음</span>':''}</div>
    <div class="acts"><button class="btn" data-open="${esc(r.id)}">이어서 읽기</button><button class="ghost" data-peek="${esc(r.id)}">기록 펼쳐보기</button><button class="ghost" data-done="${esc(r.id)}">${r.done?'읽는 중으로':'리뷰 완료 표시'}</button><button class="ghost" data-mdx="${esc(r.id)}">리뷰 노트 복사</button><button class="ghost" data-delp="${esc(r.id)}">${r.builtin?'목록에서 빼기':'삭제'}</button></div>
    <div class="peek" id="peek-${esc(r.id)}" hidden></div></div>`}).join('')||'<p class="note">해당하는 논문이 없습니다.</p>');
   const q=$('libQ');q.oninput=e=>{libQ=e.target.value;const pos=e.target.selectionStart;draw();const n=$('libQ');n.focus();n.setSelectionRange(pos,pos)};
@@ -150,6 +152,7 @@ async function showLib(){
   const o=e.target.closest('[data-open]');if(o){openPaper(find(o.dataset.open));return}
   const ot=e.target.closest('[data-ot]');if(ot){openTab=ot.dataset.tab;openPaper(find(ot.dataset.ot));return}
   const dn=e.target.closest('[data-done]');if(dn){const r=find(dn.dataset.done);r.done=!r.done;if(r.builtin)ls.set('rv:bi',r);await KV.saveRec(r);draw();return}
+  if(e.target.closest('[data-fpeek]'))return;
   const pk=e.target.closest('[data-peek]');if(pk){const box=$('peek-'+pk.dataset.peek);if(!box.hidden){box.hidden=true;pk.textContent='기록 펼쳐보기';return}box.hidden=false;pk.textContent='기록 접기';box.innerHTML='<p class="note"><span class="spin"></span>불러오는 중…</p>';box.innerHTML=peekHtml(await loadRecords(find(pk.dataset.peek)));return}
   const pg=e.target.closest('[data-pgo]');if(pg){const r=find(pg.closest('.card').dataset.id);r.lastPage=+pg.dataset.pgo;openTab=pg.dataset.tab||null;openPaper(r);return}
   const mx=e.target.closest('[data-mdx]');if(mx){const r=find(mx.dataset.mdx);copy(reviewMd(r,await loadRecords(r)),mx);return}
@@ -159,16 +162,17 @@ async function showLib(){
  installBtn();
 }
 async function loadRecords(r){
- if(D&&D.id===r.id)return {hls:D.hls,chat:D.chat,deck:D.deck};
- const [hls,chat,deck]=await Promise.all([KV.list(r.id,'hl'),KV.get(r.id,'misc','chat'),KV.get(r.id,'misc','deck')]);
- return {hls:(hls||[]).filter(Boolean),chat:chat||[],deck};
+ if(D&&D.id===r.id)return {hls:D.hls,chat:D.chat,deck:D.deck,files:D.files||[]};
+ const [hls,chat,deck,files]=await Promise.all([KV.list(r.id,'hl'),KV.get(r.id,'misc','chat'),KV.get(r.id,'misc','deck'),KV.list(r.id,'file')]);
+ return {hls:(hls||[]).filter(Boolean),chat:chat||[],deck,files:(files||[]).filter(Boolean).sort((a,b)=>b.t-a.t)};
 }
 function qaPairs(chat){const out=[];for(let i=0;i<chat.length;i++)if(chat[i].role==='user')out.push([chat[i],chat[i+1]?.role==='assistant'?chat[i+1]:null]);return out}
-function peekHtml({hls,chat,deck}){
+function peekHtml({hls,chat,deck,files=[]}){
  const H=hls.slice().sort((a,b)=>a.p-b.p||a.y-b.y),Q=qaPairs(chat);
  let h='';
  h+=`<h5>하이라이트·메모 ${H.length}</h5>`+(H.length?H.map(u=>`<div class="pi"><button class="pp" data-pgo="${u.p}" data-tab="memo">${u.p}쪽</button><div><q style="border-color:${UCOL[u.c]||UCOL.y}">${esc(u.text)}</q>${u.note?`<div class="pn2">${esc(u.note)}</div>`:''}</div></div>`).join(''):'<p class="note">없음</p>');
  h+=`<h5>질문 ${Q.length}</h5>`+(Q.length?Q.slice().reverse().map(([q,a])=>`<div class="pi"><button class="pp" data-pgo="${q.page||1}" data-tab="qa">${q.page||1}쪽</button><div><div class="qq">${q.cap?'[캡처] ':''}${esc(q.content)}</div>${a?`<details><summary>답변 보기</summary><div class="out">${md(a.content)}</div></details>`:''}</div></div>`).join(''):'<p class="note">없음</p>');
+ if(files.length)h+=`<h5>리뷰 자료 ${files.length}</h5>`+files.map(f=>`<div class="pi"><span class="fext">${esc(fExt(f.name))}</span><div>${f.ref?.a?`<a href="/_blob/${esc(f.ref.a)}?dl=1" download="${esc(f.name)}" data-fpeek>${esc(f.name)}</a>`:esc(f.name)} <span class="note">${fSize(f.size)} · ${fDate(f.t)}</span></div></div>`).join('');
  if(deck?.slides?.length)h+=`<h5>PPT 장표 ${deck.slides.length}</h5><ol class="pl">${deck.slides.map(s=>`<li>${esc(s.title||(s.kind==='title'?'표지':'(제목 없음)'))}</li>`).join('')}</ol><button class="ghost" data-ot2 data-pgo="1" data-tab="ppt">PPT 이어서 만들기</button>`;
  return h;
 }
@@ -250,6 +254,7 @@ async function analyze(force){
   if(fails)toast(`분석 일부(${fails}개)를 받지 못했습니다. 요약 탭의 '분석 다시 하기'로 다시 시도할 수 있습니다.`,5000);
  }catch(e){toast('자동 분석 실패: '+errMsg(e).replace('답을 받지 못했습니다: ',''),5000)}
  analyzing=false;anStep='';render();
+ if(D===doc&&autoTrOn())translateAll(true);
 }
 let anStep='';
 
@@ -266,12 +271,12 @@ let io;
 function buildPages(){
  $('pages').innerHTML=D.pages.map((s,i)=>`<div class="pg" id="pg${i+1}" data-p="${i+1}" style="aspect-ratio:${s.w}/${s.h};--ar:${(s.w/s.h).toFixed(4)}">${D.rec.builtin?`<img loading="lazy" src="pages/p-${String(i+1).padStart(2,'0')}.jpg" alt="원문 ${i+1}쪽">`:'<div class="ld">불러오는 중…</div>'}<div class="hl"></div><div class="tl"></div><span class="n">${i+1}</span></div>`).join('');
  io?.disconnect();
- io=new IntersectionObserver(es=>{let best=null;for(const e of es){const p=+e.target.dataset.p;if(e.isIntersecting){renderPage(p);buildText(p)}if(e.isIntersecting&&e.intersectionRatio>.3&&(!best||e.intersectionRatio>best.intersectionRatio))best=e}if(best){const p=+best.target.dataset.p;if(p!==cur){cur=p;onPage();render()}}},{root:innerWidth>900?$('left'):null,rootMargin:'400px 0px',threshold:[0,.3,.6]});
+ io=new IntersectionObserver(es=>{let best=null;for(const e of es){const p=+e.target.dataset.p;if(e.isIntersecting){renderPage(p);buildText(p)}if(e.isIntersecting&&e.intersectionRatio>.3&&(!best||e.intersectionRatio>best.intersectionRatio))best=e}if(best)calcVp()},{root:innerWidth>900?$('left'):null,rootMargin:'400px 0px',threshold:[0,.3,.6]});
  document.querySelectorAll('.pg').forEach(e=>io.observe(e));
  paintAll();
 }
 let saveT;
-function onPage(){if(!D)return;const r=D.rec;r.lastPage=cur;r.visited=r.visited||[];if(!r.visited.includes(cur))r.visited.push(cur);updProg();if(r.builtin)ls.set('rv:bi',r);clearTimeout(saveT);saveT=setTimeout(()=>KV.saveRec(r),1500)}
+function onPage(){if(!D)return;const r=D.rec;r.lastPage=vp;r.visited=r.visited||[];for(const q of [vp,cur])if(!r.visited.includes(q))r.visited.push(q);updProg();if(r.builtin)ls.set('rv:bi',r);clearTimeout(saveT);saveT=setTimeout(()=>KV.saveRec(r),1500)}
 /* 선명하게: 화면 픽셀의 2배 이상(최소 1800px)으로 그리고, 화면이 커지면 다시 그린다 */
 const renderTarget=g=>Math.min(4200,Math.max(1800,Math.round((g.clientWidth||800)*(window.devicePixelRatio||1)*2)));
 async function renderPage(p,force){
@@ -319,47 +324,68 @@ $('autoShow').checked=auto;
 function render(){
  if(!D)return;const tr=D.tr[cur];
  $('pn').innerHTML=`${cur} / ${D.n}<small>${esc(tr?.title||'')}</small>`;
- document.querySelectorAll('.pg').forEach(e=>e.classList.toggle('on',+e.dataset.p===cur));
+ document.querySelectorAll('.pg').forEach(e=>e.classList.toggle('on',+e.dataset.p===cur));syncBar();
  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===tab));
  $('ask').classList.toggle('show',tab==='qa');$('att').classList.toggle('show',tab==='qa'&&!!att);
  ({sum:rSum,tr:rPage,ex:rPage,gl:rGl,ref:rRef,memo:rMemo,qa:renderChat,ppt:rPpt})[tab]();
 }
 const trLoading={};
-async function translate(p,{quiet}={}){
- if(D.tr[p]||trLoading[p])return;trLoading[p]=1;if(!quiet)render();
+async function translate(p,{quiet,doc}={}){
+ const D0=doc||D;const lk=D0.id+':'+p;
+ if(D0.tr[p]||trLoading[lk])return;trLoading[lk]=1;if(!quiet&&D===D0)render();
+ const done=()=>{delete trLoading[lk]};
  try{
-  const L=D.lines[p-1]||[];const txt=L.map(l=>l[4]).join(' ');const prev=p>1?(D.lines[p-2]||[]).map(l=>l[4]).join(' ').slice(-600):'';
-  if(txt.trim().length<20){D.tr[p]={p,title:'텍스트 없음',t:['이 쪽에는 추출할 텍스트가 없습니다(그림·스캔 쪽일 수 있음). 캡처해서 질문해 보세요.'],e:[]}}
-  else{const v=await askJ(`${SYS_ROLE}\n논문 "${D.rec.title}"의 ${p}/${D.n}쪽 텍스트다(PDF 추출본이라 줄바꿈·하이픈·두 단 순서가 깨져 있을 수 있음).\n[이전 쪽 끝부분]\n${prev}\n\n[${p}쪽]\n${txt.slice(0,14000)}\n\nJSON만 출력: {"title":"이 쪽 내용 5~14자 제목","t":["한국어 번역 문단",...],"e":["해설 포인트",...]}
+  const L=D0.lines[p-1]||[];const txt=L.map(l=>l[4]).join(' ');const prev=p>1?(D0.lines[p-2]||[]).map(l=>l[4]).join(' ').slice(-600):'';
+  if(txt.trim().length<20){D0.tr[p]={p,title:'텍스트 없음',t:['이 쪽에는 추출할 텍스트가 없습니다(그림·스캔 쪽일 수 있음). 캡처해서 질문해 보세요.'],e:[]}}
+  else{const v=await askJ(`${SYS_ROLE}\n논문 "${D0.rec.title}"의 ${p}/${D0.n}쪽 텍스트다(PDF 추출본이라 줄바꿈·하이픈·두 단 순서가 깨져 있을 수 있음).\n[이전 쪽 끝부분]\n${prev}\n\n[${p}쪽]\n${txt.slice(0,14000)}\n\nJSON만 출력: {"title":"이 쪽 내용 5~14자 제목","t":["한국어 번역 문단",...],"e":["해설 포인트",...]}
 - t: 이 쪽 본문을 빠짐없이 자연스러운 한국어로 충실히 번역. 문단 단위. 절 제목은 '## 제목' 형태의 문단. 그림·표 캡션은 '그림 N'·'표 N'으로 시작하는 문단. 수식·기호는 그대로. 참고문헌만 있는 쪽이면 t는 ["참고문헌 목록(번역 생략)"].
 - e: 3~5개. 핵심 요지, 어려운 개념 풀이, 수치 검산, 비판적으로 볼 점, 필요하면 제조 데이터 플랫폼 관점 시사점. 각 항목 앞에 **짧은 제목**: 을 붙여라.`);
-   if(!v?.t)throw new Error('형식 오류');D.tr[p]={p,title:v.title||'',t:v.t,e:v.e||[]}}
-  await KV.set(D.id,'tr','p'+p,D.tr[p]);stats();
- }catch(e){if(!quiet)toast(errMsg(e),4000);delete trLoading[p];if(!quiet)render();throw e}
- delete trLoading[p];if(+p===cur)render();
+   if(!v?.t)throw new Error('형식 오류');D0.tr[p]={p,title:v.title||'',t:v.t,e:v.e||[]}}
+  await KV.set(D0.id,'tr','p'+p,D0.tr[p]);if(D===D0)stats();
+ }catch(e){done();if(!quiet&&D===D0){toast(errMsg(e),4000);render()}throw e}
+ done();if(D===D0&&+p===cur)render();
 }
-let bulkRun=false;
-async function translateAll(){
- if(bulkRun){bulkRun=false;return}bulkRun=true;render();
- for(let p=1;p<=D.n&&bulkRun;p++){if(D.tr[p])continue;try{await translate(p,{quiet:true})}catch(e){if(e?.code==='rate_limited')await sleep(8000);else break}render()}
- bulkRun=false;render();
+const isLoading=p=>!!(D&&trLoading[D.id+':'+p]);
+// 전체 쪽 번역·해설: 업로드 후 자동 시작(설정으로 끔 가능), 지금 쪽부터, 2쪽씩 동시에
+let bulkRun=false,bulkDoc=null,bulkStopped={},bulkId=0;
+const autoTrOn=()=>ls.get('rv:autoTr',true);
+const trDone=d=>{let n=0;for(let p=1;p<=d.n;p++)if(d.tr[p])n++;return n};
+async function translateAll(fromAuto){
+ if(bulkRun&&bulkDoc===D){if(fromAuto)return;bulkRun=false;bulkStopped[D.id]=1;render();return}
+ const doc=D;if(!doc||doc.rec.builtin)return;if(fromAuto&&bulkStopped[doc.id])return;
+ if(!cap.sample){if(fromAuto)setTimeout(()=>translateAll(true),2000);return}
+ delete bulkStopped[doc.id];const my=++bulkId;bulkRun=true;bulkDoc=doc;render();
+ const live=()=>bulkRun&&bulkId===my&&D===doc;
+ const order=[];for(let i=0;i<doc.n;i++){const p=((cur-1+i)%doc.n)+1;if(!doc.tr[p])order.push(p)}
+ let fails=0;
+ const worker=async()=>{while(live()&&order.length){const p=order.shift();
+  try{await translate(p,{quiet:true,doc})}catch(e){if(e?.code==='rate_limited'){order.unshift(p);await sleep(8000)}else if(++fails>=3&&bulkId===my){bulkRun=false;toast('전체 번역이 여러 번 실패해 멈췄습니다. 번역 탭에서 다시 시작할 수 있습니다.',5000)}}
+  if(D===doc&&(tab==='tr'||tab==='ex'))render()}};
+ await Promise.all([worker(),worker()]);
+ if(bulkId===my){bulkRun=false;bulkDoc=null}if(D===doc)render();
 }
+const bulkLabel=()=>bulkRun&&bulkDoc===D?`전체 번역 멈추기 (${trDone(D)}/${D.n}쪽 완료)`:'전체 쪽 미리 번역하기 (백그라운드)';
+const autoTrBox=()=>`<label class="note" style="display:inline-flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" id="autoTr" ${autoTrOn()?'checked':''}>논문을 열면 전체 번역·해설 자동으로 만들기</label>`;
+function wireBulk(){$('all')&&($('all').onclick=()=>translateAll());$('autoTr')&&($('autoTr').onchange=e=>{ls.set('rv:autoTr',e.target.checked);if(e.target.checked&&!bulkRun)translateAll(true)})}
 function paraHtml(s,html){if(html)return /^<(h4|table|div)/.test(s)?s:`<p>${s}</p>`;const t=String(s);if(/^##\s*/.test(t))return `<h4>${md(t.replace(/^##\s*/,''))}</h4>`;return `<p>${md(t)}</p>`}
 function rPage(){
  const b=$('body'),key=tab+cur,tr=D.tr[cur];
  if(!tr){
-  b.innerHTML=`<div class="gate">${trLoading[cur]?`<span><span class="spin"></span>${cur}쪽 번역·해설을 만드는 중…</span>`:`<span>${cur}쪽 ${tab==='tr'?'번역':'해설'}이 아직 없습니다.</span><button class="btn" id="mk">${cur}쪽 번역·해설 만들기</button>`}
-  <button class="ghost" id="all">${bulkRun?'전체 번역 멈추기':'전체 쪽 미리 번역하기 (백그라운드)'}</button><span class="note">만든 번역은 저장되어 다음에 다시 열어도 그대로 보입니다.</span></div>`;
-  $('mk')&&($('mk').onclick=()=>translate(cur).catch(()=>{}));$('all').onclick=translateAll;
-  if(auto&&!trLoading[cur])translate(cur).catch(()=>{});return;
+  b.innerHTML=`<div class="gate">${isLoading(cur)?`<span><span class="spin"></span>${cur}쪽 번역·해설을 만드는 중…</span>`:`<span>${cur}쪽 ${tab==='tr'?'번역':'해설'}이 아직 없습니다.</span><button class="btn" id="mk">${cur}쪽 번역·해설 만들기</button>`}
+  <button class="ghost" id="all">${bulkLabel()}</button>${autoTrBox()}<span class="note">만든 번역은 저장되어 다음에 다시 열어도 그대로 보입니다.</span></div>`;
+  $('mk')&&($('mk').onclick=()=>translate(cur).catch(()=>{}));wireBulk();
+  if(auto&&!isLoading(cur))translate(cur).catch(()=>{});return;
  }
  if(!auto&&!revealed[key]){
-  b.innerHTML=`<div class="gate"><span>${cur}쪽 ${tab==='tr'?'한국어 번역':'해설'}이 접혀 있습니다.</span><button class="btn" id="reveal">${tab==='tr'?'번역 보기':'해설 보기'}</button></div>`;
+  b.innerHTML=`<div class="gate"><span>${cur}쪽 ${tab==='tr'?'한국어 번역':'해설'}이 접혀 있습니다.</span><button class="btn" id="reveal">${tab==='tr'?'번역 보기':'해설 보기'}</button></div>`+
+   (D.rec.builtin?'':`<div class="note" style="margin-top:8px">${bulkRun&&bulkDoc===D?`<span class="spin"></span>나머지 쪽 미리 만드는 중 (${trDone(D)}/${D.n}쪽 완료)`:`${trDone(D)}/${D.n}쪽 번역·해설 준비됨`}</div>`);
   $('reveal').onclick=()=>{revealed[key]=1;render()};return;
  }
  const arr=tab==='tr'?tr.t:tr.e;
- b.innerHTML=`<div class="${tab} sel-src">`+(arr.length?arr.map(s=>paraHtml(s,tr.html)).join(''):'<p class="note">없음</p>')+`</div>`+
-  `<div class="chips"><button class="ghost" data-ask="${cur}쪽 내용을 더 쉽게 풀어서 설명해줘">이 쪽 쉽게 풀어줘</button><button class="ghost" data-ask="${cur}쪽에서 비판적으로 볼 부분이 있을까?">비판적으로 보기</button>${tr.html?'':`<button class="ghost" id="redo">다시 만들기</button>`}</div><p class="note">번역문이나 원문을 드래그하면 설명·질문 메뉴가 뜹니다.</p>`;
+ b.innerHTML=`<div class="${tab} sel-src">`+(arr.length?linkFigs(arr.map(s=>paraHtml(s,tr.html)).join('')):'<p class="note">없음</p>')+`</div>`+
+  `<div class="chips"><button class="ghost" data-ask="${cur}쪽 내용을 더 쉽게 풀어서 설명해줘">이 쪽 쉽게 풀어줘</button><button class="ghost" data-ask="${cur}쪽에서 비판적으로 볼 부분이 있을까?">비판적으로 보기</button>${tr.html?'':`<button class="ghost" id="redo">다시 만들기</button>`}</div><p class="note">번역문이나 원문을 드래그하면 설명·질문 메뉴가 뜹니다.</p>`+
+  (D.rec.builtin?'':`<div class="note" style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">${trDone(D)<D.n||bulkRun?`<button class="ghost" id="all">${bulkLabel()}</button>`:`<span>전체 ${D.n}쪽 번역·해설 완료</span>`}${autoTrBox()}</div>`);
+ wireBulk();
  $('redo')&&($('redo').onclick=()=>{delete D.tr[cur];translate(cur).catch(()=>{})});
  b.scrollTop=0;
 }
@@ -408,14 +434,19 @@ function rMemo(){
 function copy(t,btn){navigator.clipboard?.writeText(t).then(()=>{const o=btn.textContent;btn.textContent='복사됨';setTimeout(()=>btn.textContent=o,1500)}).catch(()=>{btn.textContent='복사 실패'})}
 
 /* =============== chat =============== */
-function saveChat(){KV.set(D.id,'misc','chat',D.chat.slice(-80).map(m=>({...m,img:null})));stats()}
+function saveChat(){KV.set(D.id,'misc','chat',D.chat.filter(m=>!m.pending).slice(-80).map(m=>({...m,img:null})));stats()}
 const chatImg={};
+// 답을 기다리는 동안 보여 줄 '생각 중' 표시: 점 애니메이션 + 단계 문구 + 경과 시간
+function thinkHtml(m){const s=Math.floor((Date.now()-(m.t0||Date.now()))/1000);
+ const step=m.img?(s<4?'캡처한 그림 보는 중':s<12?'논문과 맞춰 보는 중':'답을 정리하는 중'):(s<4?'질문 읽는 중':s<12?'논문에서 근거 찾는 중':s<30?'답을 정리하는 중':'조금만 더 기다려 주세요');
+ return `<div class="think"><span class="dots"><i></i><i></i><i></i></span><span class="tstep">${step}…</span><span class="tsec">${s}초</span></div>`}
+let thinkT=null;function thinkTick(on){clearInterval(thinkT);thinkT=null;if(!on)return;thinkT=setInterval(()=>{const m=D&&D.chat[D.chat.length-1];const el=$('chat')?.lastElementChild;if(!m||!m.pending){clearInterval(thinkT);thinkT=null;return}if(el&&tab==='qa')el.innerHTML=thinkHtml(m)},1000)}
 function renderChat(){
  const b=$('body');
  const chips=[`${cur}쪽 핵심만 3줄로`,'이 논문의 핵심 기여와 한계는?','실험 설계에서 의심스러운 점은?','우리 금속 AM 데이터 플랫폼에 적용하려면?'];
  b.innerHTML=`<div class="chips">${chips.map(c=>`<button class="ghost" data-ask="${esc(c)}">${esc(c)}</button>`).join('')}</div>`+
   (D.chat.length?'':`<p class="note">질문할 때마다 논문 본문 전체·보고 있는 쪽·최근 대화(캡처가 있으면 이미지까지)를 AI에게 함께 보냅니다. 대화는 논문별로 저장됩니다.</p>`)+
-  `<div class="chat" id="chat">${D.chat.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}">${m.role==='user'?`<span class="tag">${m.page}쪽에서${m.cap?' · 캡처 첨부':''}</span>${m.img||m.imgRef?`<img src="${m.img||chatImg[refKey(m.imgRef)]||''}" data-iref="${esc(refKey(m.imgRef))}" alt="캡처">`:''}${esc(m.content)}`:md(m.content)}</div>`).join('')}</div>`+
+  `<div class="chat" id="chat">${D.chat.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}">${m.role==='user'?`<span class="tag">${m.page}쪽에서${m.cap?' · 캡처 첨부':''}</span>${m.img||m.imgRef?`<img src="${m.img||chatImg[refKey(m.imgRef)]||''}" data-iref="${esc(refKey(m.imgRef))}" alt="캡처">`:''}${esc(m.content)}`:(m.pending?thinkHtml(m):md(m.content))}</div>`).join('')}</div>`+
   (D.chat.length?`<p><button class="ghost" id="clear">대화 지우기</button></p>`:'');
  const c=$('clear');if(c)c.onclick=()=>{if(c.dataset.sure!=='1'){c.dataset.sure='1';c.textContent='정말 지우기';return}D.chat=[];KV.set(D.id,'misc','chat',[]);stats();renderChat()};
  b.scrollTop=b.scrollHeight;
@@ -429,13 +460,14 @@ async function askQ(text){
  if(!cap.sample){chat.push({role:'user',content:text,page:cur},{role:'assistant',content:'AI 연결을 기다리는 중입니다. 잠시 후 다시 시도해 주세요.'});renderChat();return}
  busy=true;$('send').disabled=true;
  const um={role:'user',content:text,page:a?a.page:cur,img:a?a.url:null,cap:!!a,t:Date.now()};chat.push(um);if(a)BLOB.put(a.blob).then(ref=>{um.imgRef=ref;saveChat()}).catch(()=>{});
- const ans={role:'assistant',content:'생각 중…'};chat.push(ans);renderChat();
+ const ans={role:'assistant',content:'',pending:true,t0:Date.now(),img:!!a};chat.push(ans);renderChat();thinkTick(true);
  const hist=chat.slice(0,-1).slice(-12).map(m=>({role:m.role,content:m.role==='user'?`(${m.page}쪽에서${m.cap?', 원문 일부를 캡처해 첨부함':''}) ${m.content}`:m.content}));
  while(hist.length&&hist[0].role!=='user')hist.shift();
  hist[0]={role:'user',content:paperBlock()+`핵심부터, 논문 근거가 있으면 쪽 번호를 들어 답하라. 논문에 없는 내용은 일반 지식임을 밝혀라. 마크다운은 **굵게**와 줄바꿈 정도만. 캡처 이미지가 오면 직접 읽고 무엇이 보이는지부터 짚어라.\n\n[현재 ${cur}쪽]\n\n질문: `+hist[0].content};
  try{const o={cache:false};if(a&&cap.imgOK)o.images=[a.blob];else if(a)hist[hist.length-1].content+='\n(참고: 이미지를 보낼 수 없어 텍스트만으로 답함)';
-  const r=await cap.sample(hist,{...o,onText:({text})=>{ans.content=text;const c=$('chat');if(c&&tab==='qa'){c.lastElementChild.innerHTML=md(text);$('body').scrollTop=$('body').scrollHeight}}});ans.content=r.text;
+  const r=await cap.sample(hist,{...o,onText:({text})=>{if(ans.pending&&text){delete ans.pending;delete ans.t0;delete ans.img;thinkTick(false)}ans.content=text;const c=$('chat');if(c&&tab==='qa'){c.lastElementChild.innerHTML=md(text);$('body').scrollTop=$('body').scrollHeight}}});ans.content=r.text;
  }catch(e){ans.content=errMsg(e)}
+ delete ans.pending;delete ans.t0;delete ans.img;thinkTick(false);
  busy=false;$('send').disabled=false;
  saveChat();if(tab==='qa')renderChat();
 }
@@ -443,7 +475,7 @@ async function askQ(text){
 /* =============== highlights =============== */
 function saveHl(u){KV.set(D.id,'hl',u.id,u);stats()}
 function delHl(id){D.hls=D.hls.filter(h=>h.id!==id);KV.del(D.id,'hl',id);stats()}
-let statT;function stats(){if(!D)return;const r=D.rec;r.stats={hl:D.hls.length,note:D.hls.filter(h=>h.note).length,q:D.chat.filter(m=>m.role==='user').length,tr:D.rec.builtin?0:Object.keys(D.tr).length,slides:D.deck?.slides?.length||0};r.reviewed=Date.now();if(r.builtin)ls.set('rv:bi',r);clearTimeout(statT);statT=setTimeout(()=>KV.saveRec(r),800)}
+let statT;function stats(){if(!D)return;const r=D.rec;r.stats={hl:D.hls.length,note:D.hls.filter(h=>h.note).length,q:D.chat.filter(m=>m.role==='user').length,tr:D.rec.builtin?0:Object.keys(D.tr).length,slides:D.deck?.slides?.length||0,files:(D.files||[]).length};r.reviewed=Date.now();if(r.builtin)ls.set('rv:bi',r);clearTimeout(statT);statT=setTimeout(()=>KV.saveRec(r),800)}
 
 /* =============== selection popup =============== */
 let selCtx=null;
@@ -487,8 +519,9 @@ document.addEventListener('scroll',hidePop,true);
 
 /* =============== capture =============== */
 let drag=null;
-function setCap(v,target=null){capOn=v;capTarget=v?target:null;$('app').classList.toggle('cap',v);$('capBtn').setAttribute('aria-pressed',v);$('hint').textContent=target?`장표 ${target.idx+1}에 넣을 영역을 드래그하세요 · Esc 취소`:'원문에서 궁금한 영역을 드래그하세요 · Esc 취소'}
-$('capBtn').onclick=()=>setCap(!capOn);
+function setCap(v,target=null){capOn=v;capTarget=v?target:null;$('app').classList.toggle('cap',v);const z=!!(v&&target?.zoom);$('capBtn').setAttribute('aria-pressed',v&&!z);$('zoomBtn').setAttribute('aria-pressed',z);$('hint').textContent=z?'크게 볼 영역을 드래그하세요 · Esc 취소':target?`장표 ${target.idx+1}에 넣을 영역을 드래그하세요 · Esc 취소`:'원문에서 궁금한 영역을 드래그하세요 · Esc 취소'}
+$('capBtn').onclick=()=>setCap(!(capOn&&!capTarget?.zoom));
+$('zoomBtn').onclick=()=>setCap(!(capOn&&capTarget?.zoom),{zoom:true});
 $('pages').addEventListener('pointerdown',e=>{
  if(!capOn)return;const g=e.target.closest('.pg');if(!g)return;e.preventDefault();
  const r=g.getBoundingClientRect(),box=document.createElement('div');box.className='selbox';g.appendChild(box);
@@ -509,11 +542,57 @@ $('pages').addEventListener('pointerup',()=>{
  if(!drag)return;const{g,r,x0,y0,x1,y1,box}=drag;drag=null;box.remove();
  if(x1==null||Math.abs(x1-x0)<12||Math.abs(y1-y0)<12)return;
  const c=cropPage(g,Math.min(x0,x1)/r.width,Math.min(y0,y1)/r.height,Math.abs(x1-x0)/r.width,Math.abs(y1-y0)/r.height);if(!c)return;
- const url=c.toDataURL('image/jpeg',.9),page=+g.dataset.p,tgt=capTarget;
+ const page=+g.dataset.p,tgt=capTarget;
+ if(tgt?.zoom){setCap(false);openZoom(page,Math.min(x0,x1)/r.width,Math.min(y0,y1)/r.height,Math.abs(x1-x0)/r.width,Math.abs(y1-y0)/r.height,c);return}
+ const url=c.toDataURL('image/jpeg',.9);
  c.toBlob(async b=>{setCap(false);
   if(tgt){await setSlideImg(tgt.idx,b,c.width,c.height,url);tab='ppt';render();return}
   att={blob:b,url,page};$('attImg').src=url;$('attLbl').textContent=`${page}쪽 캡처 첨부됨`;go(page);tab='qa';render();$('q').focus()},'image/jpeg',.9);
 });
+/* =============== 영역 확대 보기 =============== */
+// 드래그한 영역을 PDF에서 고해상도로 다시 그려 전체 화면에 띄움. 휠=확대/축소, 드래그=이동, 더블클릭=맞춤↔2배
+async function hiresCrop(p,fx,fy,fw,fh){
+ if(!D?.pdf)return null;
+ const pg=await D.pdf.getPage(p),v1=pg.getViewport({scale:1});
+ const rw=fw*v1.width,rh=fh*v1.height;
+ let sc=Math.max(2,Math.min(12,3000/Math.max(rw,rh)));if(rw*rh*sc*sc>16e6)sc=Math.sqrt(16e6/(rw*rh));
+ const vp=pg.getViewport({scale:sc}),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(rw*sc));c.height=Math.max(1,Math.round(rh*sc));
+ const ctx=c.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+ await pg.render({canvasContext:ctx,viewport:vp,transform:[1,0,0,1,-fx*vp.width,-fy*vp.height],intent:'display'}).promise;return c;
+}
+let zv=null;
+async function openZoom(page,fx,fy,fw,fh,lowC){
+ const ov=$('zoomOv'),st=$('zStage');ov.hidden=false;$('zInfo').textContent=`${page}쪽 · 고해상도로 그리는 중…`;
+ st.innerHTML='';const show=c=>{c.id='zImg';st.innerHTML='';st.appendChild(c);zv.c=c;zFit()};
+ zv={page,c:null,s:1,x:0,y:0,fit:1};
+ if(lowC)show(lowC);
+ try{const c=await hiresCrop(page,fx,fy,fw,fh);if(c&&zv&&zv.page===page){show(c);$('zInfo').textContent=`${page}쪽 · ${c.width}×${c.height}px`}}
+ catch(e){$('zInfo').textContent=`${page}쪽`}
+ if(!D?.pdf)$('zInfo').textContent=`${page}쪽`;
+}
+function zApply(){if(!zv?.c)return;zv.c.style.transform=`translate(${zv.x}px,${zv.y}px) scale(${zv.s})`;$('zPct').textContent=Math.round(zv.s/zv.fit*100)+'%'}
+function zFit(){if(!zv?.c)return;const st=$('zStage'),W=st.clientWidth,H=st.clientHeight,c=zv.c;
+ zv.fit=Math.min(W/c.width,H/c.height)*0.96;zv.s=zv.fit;zv.x=(W-c.width*zv.s)/2;zv.y=(H-c.height*zv.s)/2;zApply()}
+function zZoom(f,cx,cy){if(!zv?.c)return;const st=$('zStage').getBoundingClientRect();cx=cx??st.width/2;cy=cy??st.height/2;
+ const ns=Math.max(zv.fit*0.5,Math.min(zv.fit*12,zv.s*f));const k=ns/zv.s;zv.x=cx-(cx-zv.x)*k;zv.y=cy-(cy-zv.y)*k;zv.s=ns;zApply()}
+function closeZoom(){$('zoomOv').hidden=true;zv=null;$('zStage').innerHTML=''}
+(()=>{const st=$('zStage');let pan=null;
+ st.addEventListener('wheel',e=>{e.preventDefault();const r=st.getBoundingClientRect();zZoom(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+ st.addEventListener('pointerdown',e=>{if(!zv)return;pan={x:e.clientX-zv.x,y:e.clientY-zv.y};st.setPointerCapture(e.pointerId);st.classList.add('grab')});
+ st.addEventListener('pointermove',e=>{if(!pan)return;zv.x=e.clientX-pan.x;zv.y=e.clientY-pan.y;zApply()});
+ const up=()=>{pan=null;st.classList.remove('grab')};st.addEventListener('pointerup',up);st.addEventListener('pointercancel',up);
+ st.addEventListener('dblclick',e=>{const r=st.getBoundingClientRect();if(zv.s>zv.fit*1.05)zFit();else zZoom(2.5,e.clientX-r.left,e.clientY-r.top)});
+ $('zIn').onclick=()=>zZoom(1.4);$('zOut').onclick=()=>zZoom(1/1.4);$('zFitB').onclick=zFit;$('zClose').onclick=closeZoom;
+ $('zoomOv').addEventListener('click',e=>{if(e.target.id==='zoomOv')closeZoom()});
+ $('zAsk').onclick=()=>{if(!zv?.c)return;const c=zv.c,page=zv.page;
+  // 질문용 이미지는 긴 변 1600px로 줄여서 보냄(토큰 절약)
+  const k=Math.min(1,1600/Math.max(c.width,c.height)),o=document.createElement('canvas');o.width=Math.round(c.width*k);o.height=Math.round(c.height*k);o.getContext('2d').drawImage(c,0,0,o.width,o.height);
+  const url=o.toDataURL('image/jpeg',.9);o.toBlob(b=>{closeZoom();att={blob:b,url,page};$('attImg').src=url;$('attLbl').textContent=`${page}쪽 확대 영역 첨부됨`;go(page);tab='qa';render();$('q').focus()},'image/jpeg',.9)};
+ $('zSave').onclick=()=>{if(!zv?.c)return;zv.c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`${(D?.rec?.title||'paper').slice(0,40).replace(/[^\w가-힣 -]/g,'')}_p${zv.page}_확대.png`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')};
+ addEventListener('resize',()=>{if(zv&&!$('zoomOv').hidden)zFit()});
+ document.addEventListener('keydown',e=>{if($('zoomOv').hidden)return;if(e.key==='Escape'){closeZoom();e.stopImmediatePropagation()}else if(e.key==='+'||e.key==='='){zZoom(1.4);e.stopImmediatePropagation()}else if(e.key==='-'){zZoom(1/1.4);e.stopImmediatePropagation()}else if(e.key==='0'){zFit();e.stopImmediatePropagation()}else if(/Arrow/.test(e.key))e.stopImmediatePropagation()},true);
+})();
 $('attX').onclick=()=>{att=null;$('att').classList.remove('show')};
 
 /* =============== search =============== */
@@ -558,7 +637,7 @@ async function rPpt(){
  const dk=deck(),b=$('body');
  for(const s of dk.slides)if(s.img&&!imgCache[refKey(s.img.ref)])await imgOf(s);
  if(tab!=='ppt')return;
- b.innerHTML=`<h4>논문 리뷰 PPT</h4>
+ b.innerHTML=filesHtml()+`<h4>논문 리뷰 PPT</h4>
  <p class="note">팀 논문 리뷰 템플릿(KETI 표지·남색 제목 바·❖/•/▪ 글머리) 그대로 .pptx를 만듭니다. 장표마다 그림은 캡처로 넣고, 발표 스크립트는 슬라이드 노트로 들어갑니다.</p>
  <div class="dmeta"><input id="pres" placeholder="발표자" value="${esc(dk.meta.presenter)}"><input id="pdate" placeholder="날짜" value="${esc(dk.meta.date)}"></div>
  <div class="fld"><label for="req">요청사항 (선택)</label><textarea id="req" style="min-height:60px" placeholder="예: 15분 발표, 방법론 자세히, 마지막에 우리 연구 적용 장표">${esc(dk.req||'')}</textarea></div>
@@ -571,8 +650,47 @@ async function rPpt(){
  $('pdate').onchange=e=>{dk.meta.date=e.target.value;saveDeck();refreshPrev(0)};
  $('req').onchange=e=>{dk.req=e.target.value;saveDeck()};
  $('dRec').onclick=recommendDeck;$('dFig').onclick=autoFigs;$('dAdd').onclick=()=>{dk.slides.push({kind:'bullets',title:'',bullets:[]});dk.sel=dk.slides.length-1;saveDeck();rPpt()};
- $('dExp').onclick=exportDeck;
+ $('dExp').onclick=exportDeck;wireFiles();
 }
+/* =============== 리뷰 자료 보관 (논문별 PPT·PDF·문서) =============== */
+const fExt=n=>(String(n).match(/\.([a-z0-9]{1,5})$/i)?.[1]||'파일').toUpperCase();
+const fSize=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const fDate=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+const F_ACCEPT='.pdf,.pptx,.ppt,.docx,.doc,.xlsx,.xls,.hwp,.hwpx,.txt,.md,.csv,.zip,.png,.jpg,.jpeg';
+function filesHtml(){const F=D.files||[];
+ return `<div class="fbox" id="fbox"><div class="fhead"><h4 style="margin:0">리뷰 자료 보관함 <span class="note">${F.length}개</span></h4><button class="ghost" id="fAdd">+ 파일 올리기</button><input type="file" id="fIn" multiple accept="${F_ACCEPT}" hidden></div>
+ <p class="note" style="margin:4px 0 8px">이 논문 리뷰용으로 만든 PPT·PDF·문서를 올려 두면 논문별로 보관됩니다. 여기로 끌어다 놓아도 됩니다. 아래에서 내보낸 PPTX도 자동으로 보관됩니다.</p>
+ ${F.length?`<div class="flist">${F.map(f=>`<div class="fitem"><span class="fext e-${esc(fExt(f.name).toLowerCase())}">${esc(fExt(f.name))}</span><div class="fmain"><div class="fname" title="${esc(f.name)}">${esc(f.name)}</div><div class="note">${fSize(f.size)} · ${fDate(f.t)}${f.src==='export'?' · 앱에서 내보냄':''}</div></div>${/pdf|png|jpe?g/i.test(fExt(f.name))&&f.ref?.a?`<button class="ghost" data-fopen="${esc(f.id)}">열기</button>`:''}<button class="ghost" data-fdl="${esc(f.id)}">내려받기</button><button class="ghost" data-fdel="${esc(f.id)}" title="삭제">✕</button></div>`).join('')}</div>`:''}
+ <div class="fup" id="fUp" hidden></div></div>`}
+async function addFiles(list,src='upload'){
+ const doc=D;if(!doc||!list?.length)return;const up=$('fUp');
+ for(const f of list){
+  if(f.size>64*1048576){toast(`${f.name}: 64 MB 이하만 올릴 수 있습니다`,4000);continue}
+  if(up){up.hidden=false;up.innerHTML=`<span class="spin"></span>${esc(f.name)} 올리는 중…`}
+  try{const ref=await BLOB.put(f);const it={id:'f'+uid8(),name:f.name||'파일',size:f.size,type:f.type||'',ref,t:Date.now(),src,pid:doc.id};
+   doc.files=[it,...(doc.files||[])];await KV.set(doc.id,'file',it.id,it);if(D===doc)stats()}
+  catch(e){toast(`${f.name} 올리기 실패: ${errMsg(e)}`,5000)}
+ }
+ if(D===doc&&tab==='ppt')rPpt();
+}
+async function fileBlob(it){if(it.ref?.a){const r=await fetch('/_blob/'+it.ref.a+'?dl=1');if(!r.ok)throw new Error('파일을 불러오지 못했습니다');return r.blob()}return BLOB.get(it.ref)}
+async function downloadFile(it){
+ try{if(it.ref?.a){const a=document.createElement('a');a.href='/_blob/'+it.ref.a+'?dl=1';a.download=it.name;document.body.appendChild(a);a.click();a.remove();return}
+  const b=await fileBlob(it);if(!b)throw new Error('파일이 없습니다');
+  if(cap.downloads){await cap.downloads.save({filename:it.name,data:b});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=it.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+ catch(e){if(e?.code!=='declined')toast('내려받기 실패: '+(e?.message||e),4000)}}
+function wireFiles(){const box=$('fbox');if(!box)return;
+ $('fAdd').onclick=()=>$('fIn').click();$('fIn').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+ box.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();box.classList.add('over')});
+ box.addEventListener('dragleave',()=>box.classList.remove('over'));
+ box.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();box.classList.remove('over');addFiles([...e.dataTransfer.files])});
+ box.onclick=async e=>{const t=e.target.closest('[data-fdl],[data-fdel],[data-fopen]');if(!t)return;
+  const id=t.dataset.fdl||t.dataset.fdel||t.dataset.fopen,it=(D.files||[]).find(f=>f.id===id);if(!it)return;
+  if(t.dataset.fopen){window.open('/_blob/'+it.ref.a,'_blank','noopener');return}
+  if(t.dataset.fdl){downloadFile(it);return}
+  if(!confirm(`'${it.name}'을 보관함에서 지울까요? 되돌릴 수 없습니다.`))return;
+  D.files=D.files.filter(f=>f.id!==id);await KV.del(D.id,'file',id);BLOB.del(it.ref);stats();rPpt()}}
 function slideCard(s,i){
  const dk=deck();
  return `<div class="sl" data-si="${i}" ${dk.sel===i?'style="border-color:var(--acc)"':''}>
@@ -662,14 +780,38 @@ async function exportDeck(){
   const slides=[];for(const s of dk.slides){const o={...s};if(s.img){const im=await imgOf(s);if(im){o.img={data:new Uint8Array(await im.blob.arrayBuffer()),ext:'jpeg',w:s.img.w,h:s.img.h}}else delete o.img}else delete o.img;slides.push(o)}
   const data=await window.buildPptx(window.JSZip,base,slides,metaOf());
   const name=(D.ai?.title||D.rec.title).replace(/[^\p{L}\p{N} _.-]/gu,'').slice(0,60).trim()||'paper';
-  await dl.save({filename:`${name} 논문리뷰.pptx`,data:new Blob([data])});toast('PPTX를 저장했습니다');
+  const fname=`${name} 논문리뷰.pptx`,pblob=new Blob([data],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+  addFiles([new File([pblob],fname,{type:pblob.type})],'export').then(()=>toast('리뷰 자료 보관함에도 저장했습니다',2500)).catch(()=>{});
+  await dl.save({filename:fname,data:pblob});toast('PPTX를 저장했습니다');
  }catch(e){toast(e?.code==='declined'?'저장을 취소했습니다':'내보내기 실패: '+(e?.message||e),4000)}
  deckBusy='';rPpt();
 }
 
 /* =============== events =============== */
-function go(p,scroll){if(!D)return;cur=Math.max(1,Math.min(D.n,p));onPage();render();if(scroll)$('pg'+cur)?.scrollIntoView({block:'start'})}
+function go(p,scroll){if(!D)return;cur=Math.max(1,Math.min(D.n,p));onPage();render();if(scroll&&(linked()||cur===vp||scroll==='both')){window.snapReset&&snapReset();$('pg'+cur)?.scrollIntoView({block:'start'})}}
 $('prev').onclick=()=>go(cur-1,true);$('next').onclick=()=>go(cur+1,true);
+// 오른쪽 창과 PDF 쪽 연동: 기본은 따로(오른쪽은 왼쪽 쪽을 누를 때만 따라감), 체크하면 함께 넘김
+function linked(){return ls.get('rv:link',false)}
+// 왼쪽에서 화면을 가장 많이 차지한 쪽 = 보고 있는 쪽
+function calcVp(){if(!D)return;const L=$('left'),wide=innerWidth>900,top=wide?L.getBoundingClientRect().top+(document.querySelector('.top')?.offsetHeight||0):0,bot=wide?L.getBoundingClientRect().bottom:innerHeight;
+ let best=0,bp=vp;for(const g of L.querySelectorAll('.pg')){const r=g.getBoundingClientRect();if(r.bottom<top||r.top>bot)continue;const h=Math.min(r.bottom,bot)-Math.max(r.top,top);if(h>best){best=h;bp=+g.dataset.p}}
+ if(bp!==vp){vp=bp;onPage();if(linked()&&vp!==cur){cur=vp;render()}else syncBar()}}
+{let rq=0;const f=()=>{if(!rq)rq=requestAnimationFrame(()=>{rq=0;calcVp()})};$('left').addEventListener('scroll',f,{passive:true});addEventListener('scroll',f,{passive:true})}
+function syncBar(){const b=$('vpGo');if(!b||!D)return;const show=!linked()&&vp!==cur;b.hidden=!show;if(show)b.textContent=`PDF ${vp}쪽으로 ↩`}
+$('linkChk').checked=linked();$('linkChk').onchange=e=>{ls.set('rv:link',e.target.checked);if(e.target.checked&&D&&cur!==vp){cur=vp;onPage();render()}syncBar()};
+$('vpGo').onclick=()=>{if(D){cur=vp;onPage();render()}};
+// 번역·해설 속 '그림 N / 표 N'을 누르면 왼쪽 PDF만 그 쪽으로 (오른쪽 글은 그대로)
+function figPage(kind,n){
+ const isT=/표|table/i.test(kind);
+ const fs=D.ai?.figs||[];for(const f of fs){const lab=String(f[0]||'');if((isT?/표|table/i:/그림|fig/i).test(lab)&&new RegExp('(^|\\D)'+n+'(\\D|$)').test(lab)&&+f[1])return +f[1]}
+ const re=isT?new RegExp('^\\s*Table\\s*'+n+'\\b','i'):new RegExp('^\\s*Fig(ure|\\.)?\\s*'+n+'\\b','i');
+ for(let p=1;p<=D.n;p++)if((D.lines[p-1]||[]).some(l=>re.test(l[4])))return p;
+ return null}
+function linkFigs(html){return html.replace(/>([^<]+)</g,(m,t)=>'>'+t.replace(/(그림|표|Fig\.?|Figure|Table)\s*(\d+)/g,(x,k,n)=>`<a class="figref" data-fk="${/표|table/i.test(k)?'t':'f'}" data-fn="${n}" title="왼쪽 PDF에서 이 ${/표|table/i.test(k)?'표':'그림'} 보기">${x}</a>`)+'<')}
+$('body').addEventListener('click',e=>{const a=e.target.closest('.figref');if(!a||!D)return;e.preventDefault();
+ const p=figPage(a.dataset.fk==='t'?'표':'그림',a.dataset.fn);if(!p){toast(`${a.textContent}이 있는 쪽을 찾지 못했습니다`);return}
+ const g=$('pg'+p);if(!g)return;window.snapReset&&snapReset();g.scrollIntoView({block:'start',behavior:'smooth'});g.classList.remove('flash');void g.offsetWidth;g.classList.add('flash');
+ if(p!==cur)toast(`${p}쪽의 ${a.textContent}을 왼쪽에 띄웠습니다`,1800)});
 $('jump').onchange=e=>{if(e.target.value)go(+e.target.value,true);e.target.value=''};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;ls.set('rv:tab',tab);if(D){D.rec.tab=tab;clearTimeout(saveT);saveT=setTimeout(()=>KV.saveRec(D.rec),1500)}render()}};
 $('autoShow').onchange=e=>{auto=e.target.checked;ls.set('rv:auto',auto);render()};
@@ -693,13 +835,38 @@ $('body').addEventListener('click',e=>{
 });
 $('body').addEventListener('change',e=>{const n=e.target.closest('[data-note]');if(n&&D){const h=D.hls.find(x=>x.id===n.dataset.note);if(h){h.note=n.value;saveHl(h)}}});
 $('pages').onclick=e=>{if(capOn||!D)return;if(getSelection()?.isCollapsed===false)return;const g=e.target.closest('.pg');if(g)go(+g.dataset.p)};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(capOn){setCap(false);drag?.box.remove();drag=null}hidePop();$('sres').classList.remove('show');$('lib').classList.remove('show')}if(/TEXTAREA|INPUT|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowRight')go(cur+1,true);if(e.key==='ArrowLeft')go(cur-1,true)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(capOn){setCap(false);drag?.box.remove();drag=null}hidePop();$('sres').classList.remove('show');$('lib').classList.remove('show')}if(/TEXTAREA|INPUT|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowRight')go(cur+1,'both');if(e.key==='ArrowLeft')go(cur-1,'both')});
 $('ask').onsubmit=e=>{e.preventDefault();const v=$('q').value;$('q').value='';$('q').style.height='auto';askQ(v)};
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit()}});
 $('q').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(160,e.target.scrollHeight)+'px'});
 function setPH(){const L=$('left'),t=document.querySelector('.top');const avail=(innerWidth>900?L.clientHeight:innerHeight*0.48-56)-t.offsetHeight-22;L.style.setProperty('--ph',Math.max(300,avail)+'px');L.style.setProperty('--th',(t.offsetHeight+(innerWidth>900?6:62))+'px')}
 let fit=ls.get('rv:fit',true);const applyFit=()=>{$('left').classList.toggle('fit',fit);$('fitBtn').setAttribute('aria-pressed',fit);$('fitBtn').textContent=fit?'쪽 맞춤':'폭 맞춤'};applyFit();setPH();
-$('fitBtn').onclick=()=>{fit=!fit;ls.set('rv:fit',fit);applyFit();if(D?.pdf)setTimeout(()=>document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)}),50);requestAnimationFrame(()=>$('pg'+cur)?.scrollIntoView({block:'start'}))};
+/* 페이지 맞춤 스크롤: 조금만 굴려도 다음/이전 쪽 전체가 딱 맞게 보이도록 */
+(()=>{const L=$('left');let base=null,busyS=false,down=false,t=null;
+ const tops=()=>[...L.querySelectorAll('.pg')].map(g=>g.offsetTop-(parseFloat(getComputedStyle(g).scrollMarginTop)||0));
+ const go2=y=>{busyS=true;base=y;L.scrollTo({top:y,behavior:'smooth'});setTimeout(()=>{busyS=false},450)};
+ const settle=()=>{if(busyS||down||capOn||!D||!ls.get('rv:snap',true))return;
+  const y=L.scrollTop,vh=L.clientHeight,T=tops();if(!T.length)return;
+  if(L.scrollHeight-vh-y<2&&!fit)return; // 맨 아래
+  const near=T.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
+  let fresh=false;if(base==null){base=near;fresh=true}
+  const d=y-base;
+  if(fit){ // 쪽 맞춤: 한 쪽씩 넘김
+   let tg;
+   if(Math.abs(d)<vh*(fresh?0.08:0.04)||Math.abs(d)>vh*0.95)tg=Math.max(0,near);
+   else if(d>0)tg=T.find(v=>v>base+2)??near;
+   else tg=[...T].reverse().find(v=>v<base-2)??near;
+   tg=Math.max(0,tg);if(Math.abs(tg-y)>1)go2(tg);else base=tg;
+  }else{ // 폭 맞춤: 쪽 경계 근처에서만 맞춰 줌
+   const b=T.find(v=>Math.abs(v-y)<vh*0.18);
+   if(b!=null&&Math.abs(b-y)>1)go2(b);else base=y;
+  }};
+ L.addEventListener('pointerdown',()=>{down=true},true);addEventListener('pointerup',()=>{if(down){down=false;clearTimeout(t);t=setTimeout(settle,150)}},true);
+ const kick=()=>{clearTimeout(t);t=setTimeout(settle,'onscrollend' in L?60:180)};
+ if('onscrollend' in L)L.addEventListener('scrollend',kick);else L.addEventListener('scroll',kick,{passive:true});
+ window.snapReset=()=>{base=null;setTimeout(()=>{if(base==null&&!busyS){const T=tops(),y=L.scrollTop;if(T.length)base=Math.max(0,T.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a))}},700)};
+})();
+$('fitBtn').onclick=()=>{fit=!fit;ls.set('rv:fit',fit);applyFit();if(D?.pdf)setTimeout(()=>document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)}),50);const keep=vp;requestAnimationFrame(()=>{window.snapReset&&snapReset();$('pg'+keep)?.scrollIntoView({block:'start'})})};
 addEventListener('resize',setPH);
 new ResizeObserver(()=>{setPH();if(!D)return;D.built={};if(D.pdf)document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)});document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-500&&r.top<innerHeight+500)buildText(+g.dataset.p)})}).observe($('pages'));
 new ResizeObserver(setPH).observe(document.querySelector('.top'));
@@ -714,7 +881,8 @@ const TOUR=[
  {sel:'#jump',t:'목차 · 그림 · 표로 이동',d:'절 제목이나 그림·표를 고르면 그 쪽으로 바로 갑니다.'},
  {sel:'#find',t:'검색',d:'원문과 번역·해설을 한꺼번에 찾습니다. 원문에서 찾은 곳은 노랗게 표시됩니다.'},
  {sel:'#fitBtn',t:'쪽 맞춤 / 폭 맞춤',d:'쪽 맞춤은 한 쪽 전체가 화면에 들어오게, 폭 맞춤은 글씨를 크게 보여 줍니다.'},
- {sel:'#capBtn',t:'✂ 캡처',d:'누른 뒤 원문에서 그림·표·수식 영역을 드래그하면 잘라서 질문창에 붙입니다. Claude가 그 이미지를 직접 보고 설명합니다.'},
+ {sel:'#zoomBtn',t:'확대',d:'누른 뒤 그림·표 영역을 드래그하면 그 부분만 고해상도로 크게 띄웁니다. 휠로 더 확대하고 드래그로 옮기며, 바로 질문에 넣거나 이미지로 저장할 수 있습니다.'},
+ {sel:'#capBtn',t:'캡처',d:'누른 뒤 원문에서 그림·표·수식 영역을 드래그하면 잘라서 질문창에 붙입니다. Claude가 그 이미지를 직접 보고 설명합니다.'},
  {sel:'#autoHl',t:'★ 핵심 문장',d:'문제·방법·결과·새로움·한계 문장을 색으로 표시합니다. 왼쪽 가장자리 색 막대에 마우스를 올리면 한 줄 메모가 보입니다. 다시 누르면 숨깁니다.'},
  {sel:'.pg.on',t:'원문 · 드래그 메뉴',d:'원문 글자를 드래그하면 메뉴가 뜹니다: 설명, 번역, 질문에 넣기, PPT에 넣기, 메모, 색 하이라이트. 인용된 저자 이름을 드래그하면 그 참고문헌으로 갑니다.',pad:4},
  {sel:'.bar',t:'쪽 이동',d:'지금 보는 쪽과 제목입니다. ‹ › 버튼이나 키보드 ← →로 넘깁니다. 오른쪽 패널은 왼쪽에서 보는 쪽을 따라 바뀝니다.'},

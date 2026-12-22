@@ -33,6 +33,8 @@ CFG = {
     "max_input_chars": int(env("LLM_MAX_INPUT_CHARS", "90000")),  # 모델 문맥 길이에 맞게 줄이세요
     "temperature": float(env("LLM_TEMPERATURE", "0.3")),
     "timeout": float(env("LLM_TIMEOUT", "300")),
+    # Claude 캐시 유지 시간: 5m(기본 요금 1.25배로 저장) 또는 1h(2배로 저장, 1시간 유지). 읽기 앱은 1h 권장
+    "cache_ttl": "5m" if env("LLM_CACHE_TTL", "1h").lower() in ("5m", "5min", "5") else "1h",
     "session_days": int(env("SESSION_DAYS", "30")),
     "cookie_secure": env("COOKIE_SECURE", "false").lower() in ("1", "true", "yes"),
     "max_upload_mb": int(env("MAX_UPLOAD_MB", "64")),
@@ -88,6 +90,9 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN active INTEGER DEFAULT 1")
         if "pending" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN pending INTEGER DEFAULT 0")
+        bcols = {x[1] for x in c.execute("PRAGMA table_info(blobs)").fetchall()}
+        if "name" not in bcols:
+            c.execute("ALTER TABLE blobs ADD COLUMN name TEXT")
 init_db()
 
 def hash_pw(pw: str, salt: bytes | None = None) -> str:
@@ -257,6 +262,16 @@ async def col_list(req: Request, path: str):
     return {"docs": [{"id": r["path"].rsplit("/", 1)[1], "data": json.loads(r["body"])} for r in rows]}
 
 # ---------------- files (PDF·이미지) ----------------
+DOC_TYPES = {
+    "pdf": "application/pdf",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "ppt": "application/vnd.ms-powerpoint",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "doc": "application/msword",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xls": "application/vnd.ms-excel",
+    "hwp": "application/x-hwp", "hwpx": "application/haansofthwpx",
+    "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8", "csv": "text/plain; charset=utf-8",
+    "zip": "application/zip", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+}
+
 @app.post("/api/blob")
 async def blob_up(req: Request, file: UploadFile = File(...)):
     u = need_user(req)
@@ -264,13 +279,18 @@ async def blob_up(req: Request, file: UploadFile = File(...)):
     if len(data) > CFG["max_upload_mb"] * 1024 * 1024:
         raise HTTPException(413, f"{CFG['max_upload_mb']} MB 이하만 올릴 수 있습니다")
     ctype = file.content_type or "application/octet-stream"
+    fname = (file.filename or "").replace("\\", "/").split("/")[-1][:200]
+    ext = fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
     if not re.match(r"^(application/pdf|image/(png|jpeg|webp|gif))$", ctype):
-        raise HTTPException(415, "PDF나 이미지 파일만 올릴 수 있습니다")
+        # 리뷰 자료(발표자료·문서): 확장자로 허용하고 형식은 서버가 정함
+        if ext not in DOC_TYPES:
+            raise HTTPException(415, "PDF, 이미지, PPT·Word·Excel·한글, 텍스트, zip 파일만 올릴 수 있습니다")
+        ctype = DOC_TYPES[ext]
     bid = uuid.uuid4().hex
     (BLOBS / bid).write_bytes(data)
     log_event(u["id"], "upload", f"{ctype} {len(data)//1024}KB {file.filename or ''}", req)
     with db() as c:
-        c.execute("INSERT INTO blobs VALUES(?,?,?,?,?)", (bid, u["id"], ctype, len(data), time.time()))
+        c.execute("INSERT INTO blobs(id,user_id,ctype,size,created,name) VALUES(?,?,?,?,?,?)", (bid, u["id"], ctype, len(data), time.time(), fname))
     return {"id": bid, "url": f"/_blob/{bid}", "sizeBytes": len(data), "contentType": ctype}
 
 def _blob_row(u, bid):
@@ -285,7 +305,13 @@ def _blob_row(u, bid):
 @app.get("/_blob/{bid}")
 async def blob_get(req: Request, bid: str):
     u = need_user(req); r = _blob_row(u, bid)
-    return FileResponse(BLOBS / bid, media_type=r["ctype"], headers={"Cache-Control": "private, max-age=86400"})
+    h = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    inline = re.match(r"^(application/pdf|image/(png|jpeg|webp|gif))$", r["ctype"] or "")
+    if req.query_params.get("dl") or not inline:
+        name = (r["name"] if "name" in r.keys() else None) or f"file-{bid[:8]}"
+        from urllib.parse import quote
+        h["Content-Disposition"] = f"attachment; filename=\"download\"; filename*=UTF-8''{quote(name)}"
+    return FileResponse(BLOBS / bid, media_type=r["ctype"], headers=h)
 
 @app.delete("/api/blob/{bid}")
 async def blob_del(req: Request, bid: str):
@@ -355,7 +381,7 @@ async def stream_anthropic(msgs, images, meter):
         if PAPER_END in text and not cached and m["role"] == "user":
             # 논문 본문(앞부분)을 캐시: 같은 논문으로 다시 부르면 입력 처리가 훨씬 빠르고 싸다
             head, tail = text.split(PAPER_END, 1)
-            blocks.append({"type": "text", "text": head, "cache_control": {"type": "ephemeral"}})
+            blocks.append({"type": "text", "text": head, "cache_control": {"type": "ephemeral", "ttl": CFG["cache_ttl"]}})
             text = tail.strip() or "."
             cached = True
         else:

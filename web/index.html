@@ -67,6 +67,23 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .pg img,.pg canvas{width:100%;height:100%;display:block;user-select:none}
 .pg .n{position:absolute;top:8px;right:8px;background:#111;color:#fff;font:500 12px "Pretendard Variable",Pretendard;padding:2px 8px;border-radius:99px;z-index:3}
 .pg.on{outline:3px solid var(--acc)}
+.fbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 18px;background:var(--pane)}
+.fbox.over{border-color:var(--acc);background:var(--soft)}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.flist{display:flex;flex-direction:column;gap:6px}
+.fitem{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.fitem .fmain{flex:1;min-width:0}.fitem .fname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fitem .ghost{padding:4px 10px;font-size:13px}
+.fext{flex:none;min-width:42px;text-align:center;font:700 11px/1 "Pretendard Variable",Pretendard;padding:7px 4px;border-radius:6px;background:#5b5f66;color:#fff}
+.fext.e-pptx,.fext.e-ppt{background:#c4442b}.fext.e-pdf{background:#d1242f}.fext.e-docx,.fext.e-doc{background:#2b579a}.fext.e-xlsx,.fext.e-xls,.fext.e-csv{background:#217346}.fext.e-hwp,.fext.e-hwpx{background:#1d7fd1}
+.fup{margin-top:8px;font-size:13px;color:var(--mute)}.fup[hidden]{display:none}
+.tb .ti{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
+.vpgo{border:1px solid var(--acc);color:var(--acc);background:var(--soft);border-radius:99px;padding:3px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
+.vpgo[hidden]{display:none}
+a.figref{color:var(--acc);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+a.figref:hover{text-decoration-style:solid}
+.pg.flash{animation:pgflash 1.4s ease-out}
+@keyframes pgflash{0%,40%{box-shadow:0 0 0 6px #ff4f0080}100%{box-shadow:0 1px 3px #0002}}
 .pg .ld{position:absolute;inset:0;display:grid;place-items:center;color:#999;font-size:14px}
 .hl{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply}
 .hl i{position:absolute;display:block;border-radius:2px}
@@ -83,6 +100,15 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .selbox{position:absolute;border:2px dashed var(--acc);background:#ff4f0022;pointer-events:none;z-index:4}
 .hint{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:8px 14px;border-radius:99px;font-size:14px;display:none;z-index:40}
 .cap .hint{display:block}
+.zoomov{position:fixed;inset:0;z-index:1000;background:#0b0c0f;display:flex;flex-direction:column}
+.zoomov[hidden]{display:none}
+.zbar{display:flex;align-items:center;gap:6px;padding:10px 14px;color:#e9eaec;font-size:14px}
+.zbar .zsp{flex:1}.zbar #zPct{min-width:48px;text-align:center;font-variant-numeric:tabular-nums;color:#bbb}
+.zbar button{font:inherit;background:#ffffff1a;color:#fff;border:1px solid #ffffff2a;border-radius:8px;padding:6px 12px;cursor:pointer}
+.zbar button:hover{background:#ffffff2e}.zbar button.pri{background:var(--acc);border-color:var(--acc)}
+.zstage{flex:1;position:relative;overflow:hidden;cursor:grab;touch-action:none}.zstage.grab{cursor:grabbing}
+.zstage canvas{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 6px 30px #0008;background:#fff;user-select:none;max-width:none!important;width:auto!important;height:auto!important}
+.zhelp{color:#9a9ea6;font-size:12px;text-align:center;padding:6px 0 10px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:60;display:none;max-width:90vw}
 .toast.show{display:block}
 .pop{position:fixed;z-index:30;background:#111;color:#fff;border-radius:10px;padding:4px;display:none;gap:2px;flex-wrap:wrap;max-width:min(440px,92vw);box-shadow:0 6px 20px #0005}
@@ -153,6 +179,14 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
 .input{width:100%;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--pane);font-size:16px;margin-bottom:8px}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
+.think{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;min-height:22px}
+.think .dots{display:inline-flex;gap:4px}.think .dots i{width:7px;height:7px;border-radius:50%;background:var(--acc);opacity:.25;animation:tdot 1.2s ease-in-out infinite}
+.think .dots i:nth-child(2){animation-delay:.15s}.think .dots i:nth-child(3){animation-delay:.3s}
+@keyframes tdot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
+.think .tstep{background:linear-gradient(90deg,var(--mute) 0%,var(--ink,#222) 50%,var(--mute) 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:tshine 1.8s linear infinite}
+@keyframes tshine{to{background-position:-200% 0}}
+.think .tsec{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.7;font-size:12px}
+@media (prefers-reduced-motion:reduce){.think .dots i,.think .tstep{animation:none}.think .tstep{color:var(--mute)}}
 /* library */
 .lib{position:fixed;inset:0;background:#0008;z-index:50;display:none;place-items:center;padding:16px}
 .lib.show{display:grid}
@@ -264,6 +298,7 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
  .right{position:fixed;left:0;right:0;bottom:0;height:52vh;border-left:0;border-top:2px solid var(--acc);box-shadow:0 -4px 18px #0003;z-index:10}
 }
 </style>
+<div class="zoomov" id="zoomOv" hidden><div class="zbar"><span id="zInfo"></span><span class="zsp"></span><button id="zOut" title="축소 (-)">−</button><span id="zPct">100%</span><button id="zIn" title="확대 (+)">+</button><button id="zFitB" title="화면에 맞춤 (0)">맞춤</button><button id="zAsk" class="pri">질문에 넣기</button><button id="zSave">이미지 저장</button><button id="zClose" title="닫기 (Esc)">✕</button></div><div class="zstage" id="zStage"></div><div class="zhelp">휠: 확대·축소 · 드래그: 이동 · 더블클릭: 맞춤↔크게 · Esc: 닫기</div></div>
 <div class="hint" id="hint">원문에서 궁금한 영역을 드래그하세요 · Esc 취소</div>
 <div class="toast" id="toast"></div>
 <div class="pop" id="pop"></div>
@@ -294,7 +329,7 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
     <select id="jump" aria-label="목차로 이동"></select>
     <input type="search" id="find" placeholder="원문·번역 검색" aria-label="논문 내 검색">
     <button class="tb" id="fitBtn" aria-pressed="true" title="한 쪽이 화면에 다 보이게 / 폭에 맞게">쪽 맞춤</button>
-    <button class="tb" id="capBtn" aria-pressed="false">✂ 캡처</button>
+    <button class="tb" id="zoomBtn" aria-pressed="false" title="영역을 드래그해 크게 보기"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M11 8.5v5M8.5 11h5"/></svg>확대</button><button class="tb" id="capBtn" aria-pressed="false" title="영역을 잘라 질문에 첨부"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>캡처</button>
     <button class="tb" id="autoHl" aria-pressed="true" title="핵심 문장 자동 하이라이트">★ 핵심</button>
    </div>
    <div class="sres" id="sres"></div>
@@ -304,6 +339,8 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
  <aside class="right">
   <div class="bar">
    <div class="pn" id="pn">–<small></small></div>
+   <button class="vpgo" id="vpGo" hidden title="왼쪽 PDF에서 보고 있는 쪽으로 오른쪽 창을 맞춥니다"></button>
+   <label class="auto" title="켜면 왼쪽 PDF를 넘길 때 오른쪽 창도 같이 넘어갑니다. 끄면 왼쪽 쪽을 누를 때만 따라갑니다."><input type="checkbox" id="linkChk"> PDF와 같이 넘기기</label>
    <label class="auto"><input type="checkbox" id="autoShow"> 항상 펼치기</label>
    <button class="nav" id="prev" aria-label="이전 페이지">‹</button>
    <button class="nav" id="next" aria-label="다음 페이지">›</button>
