@@ -13,7 +13,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Pretendard V
 header{background:var(--navy);color:#fff;display:flex;align-items:center;gap:14px;padding:0 20px;height:60px}
 header b{font:800 24px Geist,sans-serif;letter-spacing:.04em}
 header span{opacity:.8}
-header a{margin-left:auto;color:#fff;opacity:.85}
+header a{color:#fff}header a.back{margin-left:auto;opacity:.85}
 main{max-width:1240px;margin:0 auto;padding:18px 16px 60px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:14px}
 label{font-size:13px;color:var(--mute);display:grid;gap:4px}
@@ -49,7 +49,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
-<header><b>FDAE</b><span>논문 리더 · 관리자</span><a href="/">앱으로 돌아가기</a></header>
+<header><a href="/" title="앱으로 돌아가기" style="text-decoration:none"><b>FDAE</b></a><span>논문 리더 · 관리자</span><a class="back" href="/">앱으로 돌아가기</a></header>
 <main>
  <div id="pendTop"></div>
  <div class="bar">
@@ -94,7 +94,7 @@ async function load(){
  const T=d.per_user.reduce((a,u)=>({n:a.n+(u.n||0),i:a.i+(u.i||0),o:a.o+(u.o||0),c:a.c+(u.cost||0),e:a.e+(u.errors||0)}),{n:0,i:0,o:0,c:0,e:0});
  const active=d.per_user.filter(u=>u.n).length;
  $('kpi').innerHTML=[[fmt(T.n),'AI 호출'],[active+'명','사용한 사람'],[fmt(T.i),'입력 토큰'],[fmt(T.o),'출력 토큰'],[T.c?'$'+T.c.toFixed(2):'–','추정 비용'],[fmt(T.e),'실패한 호출']].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
- $('tu').innerHTML='<tr><th>사용자</th><th>이름</th><th class="n">호출</th><th class="n">입력 토큰</th><th class="n">출력 토큰</th><th class="n">추정 비용</th><th class="n">실패</th><th>마지막 사용</th></tr>'+d.per_user.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td class="n">${fmt(u.n)}</td><td class="n">${fmt(u.i)}</td><td class="n">${fmt(u.o)}</td><td class="n">${u.cost?'$'+u.cost.toFixed(2):'–'}</td><td class="n ${u.errors?'err':''}">${fmt(u.errors)}</td><td>${dt(u.last)}</td></tr>`).join('');
+ $('tu').innerHTML='<tr><th>사용자</th><th>이름</th><th class="n">호출</th><th class="n">입력 토큰</th><th class="n">출력 토큰</th><th class="n">추정 비용</th><th class="n">실패</th><th class="n">전체 누적 토큰</th><th>마지막 사용</th></tr>'+d.per_user.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td class="n">${fmt(u.n)}</td><td class="n">${fmt(u.i)}</td><td class="n">${fmt(u.o)}</td><td class="n">${u.cost?'$'+u.cost.toFixed(2):'–'}</td><td class="n ${u.errors?'err':''}">${fmt(u.errors)}</td><td class="n">${fmt(u.all_total)}</td><td>${dt(u.last)}</td></tr>`).join('');
  const mx=Math.max(1,...d.by_feature.map(x=>x.n));
  $('feat').innerHTML=d.by_feature.map(x=>`<div class="brow"><span>${esc(x.feature)}</span><i style="width:${x.n/mx*100}%"></i><em>${fmt(x.n)}회</em></div>`).join('')||'<p class="muted">기록 없음</p>';
  const md=Math.max(1,...d.daily.map(x=>x.n));

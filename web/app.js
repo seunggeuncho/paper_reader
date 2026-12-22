@@ -53,12 +53,15 @@ const BLOB={
 
 /* =============== Claude =============== */
 const SYS_ROLE='반드시 한국어로 답하라. 당신은 금속 적층제조·제조 데이터·머신러닝에 밝은 연구 조력자다. 사용자는 한국 연구자(금속 AM 데이터 플랫폼 개발)다. 한국어로 답하라.';
-function paperCtx(max=60000){return `[논문: ${D.rec.title}]\n${D.fullText.slice(0,max)}`}
+const PAPER_MAX=120000;
+/* 논문 본문은 항상 같은 모양으로 프롬프트 맨 앞에 둔다 → 서버가 이 부분을 캐시해서 두 번째 호출부터 훨씬 빠르고 싸다 */
+function paperBlock(){return `${SYS_ROLE}\n\n[논문: ${D.rec.title}]\n아래는 PDF에서 추출한 논문 본문이다([p.N]은 쪽 번호).\n\n${D.fullText.slice(0,PAPER_MAX)}\n<<PAPER_END>>\n\n`}
+function paperCtx(){return `[논문: ${D.rec.title}]\n${D.fullText.slice(0,PAPER_MAX)}`}
 async function askJSON(prompt,opts={}){
  if(!cap.sample)throw new Error('AI 연결을 기다리는 중입니다');
  const o={...opts};const v=await cap.sample.json(prompt,o);return v;
 }
-function jsonFrom(t){const m=String(t).match(/\{[\s\S]*\}/);return m?JSON.parse(m[0]):null}
+function jsonFrom(t){const m=String(t).replace(/```(?:json)?/gi,'').match(/\{[\s\S]*\}/);if(!m)return null;try{return JSON.parse(m[0])}catch(e){if(window.JSONRepair)return JSON.parse(window.JSONRepair.jsonrepair(m[0]));throw e}}
 async function askJ(prompt,opts={}){ // sample.json 우선, 실패 시 텍스트에서 JSON 추출
  if(!cap.sample)throw new Error('AI 연결을 기다리는 중입니다. 잠시 후 다시 시도해 주세요.');
  try{return await cap.sample.json(prompt,{cache:false,...opts})}catch(e){if(e?.code==='rate_limited'||e?.code==='not_granted')throw e;const r=await cap.sample(prompt+'\n\nJSON 하나만 출력하라.',{cache:false,...opts});return jsonFrom(r.text)}
@@ -66,7 +69,7 @@ async function askJ(prompt,opts={}){ // sample.json 우선, 실패 시 텍스트
 async function stream(prompt,{web=false,images}={},onT){
  if(!cap.sample){onT('AI 연결을 기다리는 중입니다. 잠시 후 다시 눌러 주세요.');return}
  try{const o={cache:false,onText:({text})=>onT(text)};if(web&&cap.webOK)o.webSearch=true;if(images)o.images=images;
-  const r=await cap.sample([{role:'user',content:SYS_ROLE+'\n\n'+paperCtx()+`\n\n[현재 ${cur}쪽]\n\n요청: `+prompt}],o);
+  const r=await cap.sample([{role:'user',content:paperBlock()+`[현재 ${cur}쪽]\n\n요청: `+prompt}],o);
   let t=r.text;if(r.sources?.length)t+='\n\n출처:\n'+r.sources.filter(s=>/^https?:\/\//.test(s.url)).map(s=>`- ${s.title||''} ${s.url}`).join('\n');onT(t);return t}
  catch(e){onT(errMsg(e))}
 }
@@ -221,26 +224,34 @@ async function installBtn(){
 let analyzing=false;
 async function analyze(force){
  if(!D||D.rec.builtin||analyzing)return;if(!cap.sample){setTimeout(()=>analyze(force),1500);return}
- analyzing=true;if(tab==='sum')render();
+ analyzing=true;anStep='요약';if(tab==='sum')render();
+ const doc=D, ask=async (q)=>{try{return await askJ(paperBlock()+q)}catch(e){if(e?.code==='rate_limited')throw e;return await askJ(paperBlock()+q)}};
+ const ai={};let fails=0;
+ const save=async()=>{if(D!==doc)return;D.ai={...ai};await KV.set(doc.id,'ai','main',D.ai);setHeader();paintAll();if(tab==='sum'||tab==='gl'||tab==='ref')render()};
  try{
-  const v=await askJ(`${SYS_ROLE}\n\n아래는 PDF에서 추출한 논문 본문이다([p.N]은 쪽 번호).\n\n${paperCtx(70000)}\n\n다음 JSON만 출력하라:
+  // ① 요약 먼저 (이 호출이 논문을 캐시에 올림)
+  const a=await ask(`다음 JSON만 출력하라:
 {"title":"논문 원제목","authors":"저자(쉼표 구분, 4명 넘으면 'et al.')","venue":"학술지/학회와 연도","year":"연도","doi":"있으면",
-"tldr":"한국어 2~3문장 핵심 요약(수치 포함)",
-"nums":[["지표 이름","값"]] (핵심 수치 4~6개),
-"rows":[["문제",".."],["데이터",".."],["방법",".."],["결과",".."],["새로움",".."],["한계",".."]] (각 1~3문장, 한계에는 저자가 말하지 않은 비판도 포함),
-"glossary":[["용어","한국어 설명 1~2문장"]] (15~25개, 분야 전문 용어 위주),
-"highlights":[{"p":쪽번호,"c":"problem|method|result|novelty|limit","q":"원문 문장을 추출본 그대로 복사(40~220자)","n":"한국어 한 줄 메모"}] (10~18개, 쪽 고르게),
-"outline":[["절 제목",쪽]],"figs":[["그림·표 번호와 짧은 한국어 설명",쪽]]}`);
-  if(!v||!v.tldr)throw new Error('형식이 맞지 않는 답');
-  D.ai=v;
-  const ri=D.fullText.search(/\n\s*(References|REFERENCES|Bibliography|참고\s*문헌)\s*\n/);
-  if(ri>0){try{const r=await askJ(`아래 참고문헌 목록을 항목별로 나눠 원문 그대로 배열로 반환하라(줄바꿈·하이픈 깨짐만 고침, 최대 120개). JSON만: {"refs":["..."]}\n\n${D.fullText.slice(ri,ri+40000)}`);if(r?.refs)D.ai.refs=r.refs}catch(e){}}
-  await KV.set(D.id,'ai','main',D.ai);
-  if(v.title&&v.title.length>8)D.rec.title=v.title;Object.assign(D.rec,{authors:v.authors||'',venue:v.venue||'',doi:v.doi||''});KV.saveRec(D.rec);
-  setHeader();paintAll();
- }catch(e){toast('자동 분석 실패: '+errMsg(e).replace('답을 받지 못했습니다: ',''),4000)}
- analyzing=false;render();
+"tldr":"한국어 2~3문장 핵심 요약(수치 포함)","nums":[["지표 이름","값"]] (핵심 수치 4~6개),
+"rows":[["문제",".."],["데이터",".."],["방법",".."],["결과",".."],["새로움",".."],["한계",".."]] (각 1~3문장, 한계에는 저자가 말하지 않은 비판도 포함)}`);
+  if(!a?.tldr)throw new Error('요약 형식이 맞지 않는 답');
+  Object.assign(ai,a);
+  if(a.title&&a.title.length>8)doc.rec.title=a.title;Object.assign(doc.rec,{authors:a.authors||'',venue:a.venue||'',doi:a.doi||''});KV.saveRec(doc.rec);
+  await save();
+  // ② 나머지는 동시에 (캐시를 써서 빠름)
+  anStep='핵심 문장·용어·참고문헌';if(tab==='sum')render();
+  const ri=doc.fullText.search(/\n\s*(References|REFERENCES|Bibliography|참고\s*문헌)\s*\n/);
+  const jobs=[
+   ask(`다음 JSON만 출력하라: {"highlights":[{"p":쪽번호,"c":"problem|method|result|novelty|limit","q":"원문 문장을 추출본 그대로 복사(40~200자, 문장 안의 큰따옴표는 작은따옴표로 바꿔 쓸 것)","n":"한국어 한 줄 메모"}]} — 10~16개, 쪽을 고르게.`).then(v=>{if(v?.highlights){ai.highlights=v.highlights;return save()}fails++}),
+   ask(`다음 JSON만 출력하라: {"glossary":[["용어","한국어 설명 1~2문장"]],"outline":[["절 제목",쪽]],"figs":[["그림·표 번호와 짧은 한국어 설명",쪽]]} — glossary는 분야 전문 용어 15~22개.`).then(v=>{if(v?.glossary){Object.assign(ai,{glossary:v.glossary,outline:v.outline||[],figs:v.figs||[]});return save()}fails++}),
+   ri>0?askJ(`아래 참고문헌 목록을 항목별로 나눠 원문 그대로 배열로 반환하라(줄바꿈·하이픈 깨짐만 고침, 최대 120개). JSON만: {"refs":["..."]}\n\n${doc.fullText.slice(ri,ri+40000)}`).then(v=>{if(v?.refs){ai.refs=v.refs;return save()}}):Promise.resolve()
+  ];
+  const res=await Promise.allSettled(jobs);fails+=res.filter(x=>x.status==='rejected').length;
+  if(fails)toast(`분석 일부(${fails}개)를 받지 못했습니다. 요약 탭의 '분석 다시 하기'로 다시 시도할 수 있습니다.`,5000);
+ }catch(e){toast('자동 분석 실패: '+errMsg(e).replace('답을 받지 못했습니다: ',''),5000)}
+ analyzing=false;anStep='';render();
 }
+let anStep='';
 
 /* =============== viewer =============== */
 function setHeader(){
@@ -261,11 +272,17 @@ function buildPages(){
 }
 let saveT;
 function onPage(){if(!D)return;const r=D.rec;r.lastPage=cur;r.visited=r.visited||[];if(!r.visited.includes(cur))r.visited.push(cur);updProg();if(r.builtin)ls.set('rv:bi',r);clearTimeout(saveT);saveT=setTimeout(()=>KV.saveRec(r),1500)}
-async function renderPage(p){
- if(!D.pdf||D.rendered[p])return;D.rendered[p]=1;const g=$('pg'+p);if(!g)return;
- try{const pg=await D.pdf.getPage(p);const W=g.clientWidth||800,dpr=Math.min(2.5,(window.devicePixelRatio||1)*1.25);const vp=pg.getViewport({scale:W*dpr/D.pages[p-1].w});
+/* 선명하게: 화면 픽셀의 2배 이상(최소 1800px)으로 그리고, 화면이 커지면 다시 그린다 */
+const renderTarget=g=>Math.min(4200,Math.max(1800,Math.round((g.clientWidth||800)*(window.devicePixelRatio||1)*2)));
+async function renderPage(p,force){
+ const g=$('pg'+p);if(!D.pdf||!g)return;const want=renderTarget(g);
+ if(D.rendered[p]&&!force&&(D.rendered[p]===1||D.rendered[p]>=want*0.85))return;
+ const prev=D.rendered[p];D.rendered[p]=1;
+ try{const pg=await D.pdf.getPage(p);const vp=pg.getViewport({scale:want/D.pages[p-1].w});
   const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
-  await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;g.querySelector('.ld')?.replaceWith(c);}catch(e){D.rendered[p]=0}
+  await pg.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:vp,intent:'display'}).promise;
+  const old=g.querySelector('canvas')||g.querySelector('.ld');if(old)old.replaceWith(c);else g.prepend(c);D.rendered[p]=c.width;}
+ catch(e){D.rendered[p]=prev||0}
 }
 function buildText(p){
  if(D.built[p])return;const g=$('pg'+p),tl=g?.querySelector('.tl');if(!g||!g.clientWidth)return;D.built[p]=1;
@@ -348,9 +365,9 @@ function rPage(){
 }
 function rSum(){
  const S=D.ai,b=$('body');
- if(!S){b.innerHTML=`<div class="gate">${analyzing?'<span><span class="spin"></span>논문을 분석하는 중… (요약·핵심 문장·용어·참고문헌, 1분 안팎)</span>':`<span>아직 분석 전입니다.</span><button class="btn" id="an">AI로 분석하기</button>`}</div>`;$('an')&&($('an').onclick=()=>analyze(true));return}
+ if(!S){b.innerHTML=`<div class="gate">${analyzing?'<span><span class="spin"></span>논문을 분석하는 중… '+esc(anStep||'요약')+' (요약이 먼저 나오고 나머지가 이어서 채워집니다)</span>':`<span>아직 분석 전입니다.</span><button class="btn" id="an">AI로 분석하기</button>`}</div>`;$('an')&&($('an').onclick=()=>analyze(true));return}
  const bib=S.bibtex||bibtexOf(D.rec,S),apa=S.apa||apaOf(D.rec,S);
- b.innerHTML=`<h4>한눈에 보기</h4><div class="tldr">${md(S.tldr)}</div>
+ b.innerHTML=`<h4>한눈에 보기</h4>${analyzing?`<p class="note"><span class="spin"></span>${esc(anStep)} 만드는 중… 끝나면 아래에 이어서 채워집니다</p>`:''}<div class="tldr">${md(S.tldr)}</div>
  <div class="kpi">${(S.nums||[]).map(([k,v])=>`<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>
  ${(S.rows||[]).map(([k,v])=>`<div class="row"><b>${esc(k)}</b><span>${md(v)}</span></div>`).join('')}
  <h3>핵심 문장 하이라이트</h3>
@@ -415,7 +432,7 @@ async function askQ(text){
  const ans={role:'assistant',content:'생각 중…'};chat.push(ans);renderChat();
  const hist=chat.slice(0,-1).slice(-12).map(m=>({role:m.role,content:m.role==='user'?`(${m.page}쪽에서${m.cap?', 원문 일부를 캡처해 첨부함':''}) ${m.content}`:m.content}));
  while(hist.length&&hist[0].role!=='user')hist.shift();
- hist[0]={role:'user',content:`${SYS_ROLE} 핵심부터, 논문 근거가 있으면 쪽 번호를 들어 답하라. 논문에 없는 내용은 일반 지식임을 밝혀라. 마크다운은 **굵게**와 줄바꿈 정도만. 캡처 이미지가 오면 직접 읽고 무엇이 보이는지부터 짚어라.\n\n${paperCtx()}\n\n[현재 ${cur}쪽]\n\n질문: `+hist[0].content};
+ hist[0]={role:'user',content:paperBlock()+`핵심부터, 논문 근거가 있으면 쪽 번호를 들어 답하라. 논문에 없는 내용은 일반 지식임을 밝혀라. 마크다운은 **굵게**와 줄바꿈 정도만. 캡처 이미지가 오면 직접 읽고 무엇이 보이는지부터 짚어라.\n\n[현재 ${cur}쪽]\n\n질문: `+hist[0].content};
  try{const o={cache:false};if(a&&cap.imgOK)o.images=[a.blob];else if(a)hist[hist.length-1].content+='\n(참고: 이미지를 보낼 수 없어 텍스트만으로 답함)';
   const r=await cap.sample(hist,{...o,onText:({text})=>{ans.content=text;const c=$('chat');if(c&&tab==='qa'){c.lastElementChild.innerHTML=md(text);$('body').scrollTop=$('body').scrollHeight}}});ans.content=r.text;
  }catch(e){ans.content=errMsg(e)}
@@ -590,7 +607,7 @@ async function slideAction(i,a){
  if(a==='dup'){dk.slides.splice(i+1,0,JSON.parse(JSON.stringify(s)))}
  if(a==='del'){dk.slides.splice(i,1)}
  if(a==='refine'){const ins=await promptBox('이 장표를 어떻게 다듬을까요? (비워두면 알아서)');if(ins===null)return;
-  try{toast('다듬는 중…',20000);const v=await askJ(`${SYS_ROLE}\n${paperCtx(50000)}\n\n팀 논문 리뷰 PPT의 장표 하나를 다듬어라. ${STYLE}\n현재 장표 JSON: ${JSON.stringify({kind:s.kind,title:s.title,bullets:s.bullets,message:s.message,caption:s.caption,notes:s.notes})}\n요청: ${ins||'더 명확하고 발표하기 좋게'}\nJSON만: {"title":"","bullets":[{"t":"","lvl":0}],"message":"","caption":"","notes":""}`);
+  try{toast('다듬는 중…',20000);const v=await askJ(paperBlock()+`팀 논문 리뷰 PPT의 장표 하나를 다듬어라. ${STYLE}\n현재 장표 JSON: ${JSON.stringify({kind:s.kind,title:s.title,bullets:s.bullets,message:s.message,caption:s.caption,notes:s.notes})}\n요청: ${ins||'더 명확하고 발표하기 좋게'}\nJSON만: {"title":"","bullets":[{"t":"","lvl":0}],"message":"","caption":"","notes":""}`);
    if(v){Object.assign(s,{title:v.title||s.title,bullets:v.bullets||s.bullets,message:v.message??s.message,caption:v.caption??s.caption,notes:v.notes||s.notes})}toast('다듬었습니다')}catch(e){toast(errMsg(e))}}
  saveDeck();rPpt();
 }
@@ -601,7 +618,7 @@ async function recommendDeck(){
  deckBusy='rec';rPpt();
  try{
   const memos=D.hls.filter(h=>h.note||h.text).slice(0,30).map(h=>`- (${h.p}쪽) ${h.text}${h.note?' / 메모: '+h.note:''}`).join('\n');
-  const v=await askJ(`${SYS_ROLE}\n${paperCtx(70000)}\n\n${memos?`[사용자 하이라이트·메모 — 우선 반영]\n${memos}\n\n`:''}이 논문으로 팀 논문 리뷰 발표 PPT를 구성하라.
+  const v=await askJ(paperBlock()+`${memos?`[사용자 하이라이트·메모 — 우선 반영]\n${memos}\n\n`:''}이 논문으로 팀 논문 리뷰 발표 PPT를 구성하라.
 팀 템플릿 구조: 1) kind "title" 표지 2) kind "info" 제목 "Introduction": 논문 정보(+초록 그림, fig에 초록이 있는 쪽) 3) "Introduction": 배경·문제·연구 목표(bullets) 4~) 방법/프레임워크 구조 그림(figure) → 구성 요소별 세부 설명(bullets 또는 split) → 데이터·실험 설정 → 성능 평가(figure 또는 split, message로 결론) → Conclusion(기여·한계) → Discussion(비판적 검토, 우리 연구 적용 아이디어).
 ${STYLE}
 사용자 요청: ${dk.req||'없음'}
@@ -682,9 +699,9 @@ $('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComp
 $('q').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(160,e.target.scrollHeight)+'px'});
 function setPH(){const L=$('left'),t=document.querySelector('.top');const avail=(innerWidth>900?L.clientHeight:innerHeight*0.48-56)-t.offsetHeight-22;L.style.setProperty('--ph',Math.max(300,avail)+'px');L.style.setProperty('--th',(t.offsetHeight+(innerWidth>900?6:62))+'px')}
 let fit=ls.get('rv:fit',true);const applyFit=()=>{$('left').classList.toggle('fit',fit);$('fitBtn').setAttribute('aria-pressed',fit);$('fitBtn').textContent=fit?'쪽 맞춤':'폭 맞춤'};applyFit();setPH();
-$('fitBtn').onclick=()=>{fit=!fit;ls.set('rv:fit',fit);applyFit();requestAnimationFrame(()=>$('pg'+cur)?.scrollIntoView({block:'start'}))};
+$('fitBtn').onclick=()=>{fit=!fit;ls.set('rv:fit',fit);applyFit();if(D?.pdf)setTimeout(()=>document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)}),50);requestAnimationFrame(()=>$('pg'+cur)?.scrollIntoView({block:'start'}))};
 addEventListener('resize',setPH);
-new ResizeObserver(()=>{setPH();if(!D)return;D.built={};document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-500&&r.top<innerHeight+500)buildText(+g.dataset.p)})}).observe($('pages'));
+new ResizeObserver(()=>{setPH();if(!D)return;D.built={};if(D.pdf)document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)});document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-500&&r.top<innerHeight+500)buildText(+g.dataset.p)})}).observe($('pages'));
 new ResizeObserver(setPH).observe(document.querySelector('.top'));
 
 function toastTour(){const t=$('toast');t.innerHTML='처음이신가요? <button class="ghost" id="tt" style="color:#fff;border-color:#fff6;margin-left:8px;min-height:32px">기능 설명 보기</button>';t.classList.add('show');$('tt').onclick=()=>{t.classList.remove('show');startTour()};clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),9000)}

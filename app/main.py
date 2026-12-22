@@ -29,7 +29,7 @@ CFG = {
     "anthropic_key": env("ANTHROPIC_API_KEY"),
     "anthropic_model": env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
     "vision": env("LLM_VISION", "true").lower() in ("1", "true", "yes"),
-    "max_tokens": int(env("LLM_MAX_TOKENS", "8000")),
+    "max_tokens": int(env("LLM_MAX_TOKENS", "16000")),
     "max_input_chars": int(env("LLM_MAX_INPUT_CHARS", "90000")),  # 모델 문맥 길이에 맞게 줄이세요
     "temperature": float(env("LLM_TEMPERATURE", "0.3")),
     "timeout": float(env("LLM_TIMEOUT", "300")),
@@ -80,9 +80,9 @@ def init_db():
         CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
         """)
         ucols=[r[1] for r in c.execute("PRAGMA table_info(usage)")]
-        for col in ("question", "answer"):
+        for col in ("question", "answer", "cached_tokens"):
             if col not in ucols:
-                c.execute(f"ALTER TABLE usage ADD COLUMN {col} TEXT")
+                c.execute(f"ALTER TABLE usage ADD COLUMN {col} {'INTEGER' if col == 'cached_tokens' else 'TEXT'}")
         cols=[r[1] for r in c.execute("PRAGMA table_info(users)")]
         if "active" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN active INTEGER DEFAULT 1")
@@ -309,7 +309,10 @@ def fit_messages(msgs, limit):
         total = sum(len(m["content"]) for m in msgs)
     return msgs
 
+PAPER_END = "<<PAPER_END>>"
+
 async def stream_openai(msgs, images, meter):
+    msgs = [{"role": m["role"], "content": m["content"].replace(PAPER_END, "")} for m in msgs]
     body_msgs = []
     for k, m in enumerate(msgs):
         if images and k == len(msgs) - 1 and m["role"] == "user":
@@ -346,13 +349,24 @@ async def stream_anthropic(msgs, images, meter):
     if not CFG["anthropic_key"]:
         raise HTTPException(500, "ANTHROPIC_API_KEY가 설정되지 않았습니다")
     out = []
+    cached = False
     for k, m in enumerate(msgs):
-        if images and k == len(msgs) - 1 and m["role"] == "user":
-            content = [{"type": "image", "source": {"type": "base64", "media_type": im["type"], "data": im["data"]}} for im in images]
-            content.append({"type": "text", "text": m["content"]})
-            out.append({"role": "user", "content": content})
+        text = m["content"]; blocks = []
+        if PAPER_END in text and not cached and m["role"] == "user":
+            # 논문 본문(앞부분)을 캐시: 같은 논문으로 다시 부르면 입력 처리가 훨씬 빠르고 싸다
+            head, tail = text.split(PAPER_END, 1)
+            blocks.append({"type": "text", "text": head, "cache_control": {"type": "ephemeral"}})
+            text = tail.strip() or "."
+            cached = True
         else:
-            out.append({"role": m["role"], "content": m["content"]})
+            text = text.replace(PAPER_END, "")
+        if images and k == len(msgs) - 1 and m["role"] == "user":
+            blocks += [{"type": "image", "source": {"type": "base64", "media_type": im["type"], "data": im["data"]}} for im in images]
+        if blocks:
+            blocks.append({"type": "text", "text": text})
+            out.append({"role": m["role"], "content": blocks})
+        else:
+            out.append({"role": m["role"], "content": text})
     # 최신 Claude 모델은 temperature를 받지 않음 → 보내지 않는다
     payload = {"model": CFG["anthropic_model"], "max_tokens": CFG["max_tokens"], "messages": out, "stream": True}
     headers = {"x-api-key": CFG["anthropic_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
@@ -368,7 +382,9 @@ async def stream_anthropic(msgs, images, meter):
                 except Exception:
                     continue
                 if j.get("type") == "message_start":
-                    meter["in"] = (j.get("message", {}).get("usage") or {}).get("input_tokens")
+                    us = j.get("message", {}).get("usage") or {}
+                    meter["cached"] = us.get("cache_read_input_tokens") or 0
+                    meter["in"] = (us.get("input_tokens") or 0) + (us.get("cache_creation_input_tokens") or 0) + meter["cached"]
                 elif j.get("type") == "message_delta" and j.get("usage"):
                     meter["out"] = j["usage"].get("output_tokens")
                 if j.get("type") == "content_block_delta" and j.get("delta", {}).get("type") == "text_delta":
@@ -378,6 +394,7 @@ async def stream_anthropic(msgs, images, meter):
 
 def extract_question(feature, last: str) -> str:
     """프롬프트에서 사람이 실제로 한 질문만 뽑는다(논문 본문은 빼고)."""
+    last = last.split(PAPER_END, 1)[-1]
     for key in ("\n질문: ", "\n요청: "):
         if key in last:
             q = last.rsplit(key, 1)[1]
@@ -408,11 +425,11 @@ def record_usage(u, feature, paper, meter, in_chars, out_chars, n_img, t0, ok, e
     with db() as c:
         if not CFG["log_content"]:
             question = answer = ""
-        c.execute("""INSERT INTO usage(ts,user_id,feature,paper,provider,model,in_tokens,out_tokens,estimated,images,ms,ok,error,prompt_head,question,answer)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        c.execute("""INSERT INTO usage(ts,user_id,feature,paper,provider,model,in_tokens,out_tokens,estimated,images,ms,ok,error,prompt_head,question,answer,cached_tokens)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (time.time(), u["id"], feature[:40], paper[:200], prov, model, int(tin), int(tout), est, n_img,
                    int((time.time() - t0) * 1000), 1 if ok else 0, (err or "")[:300], "", question[:4000],
-                   answer[:CFG["log_answer_chars"]]))
+                   answer[:CFG["log_answer_chars"]], int(meter.get("cached") or 0)))
 
 @app.post("/api/llm")
 async def llm(req: Request):
@@ -479,13 +496,20 @@ def range_args(frm: str | None, to: str | None):
     return f, t
 
 @app.get("/api/usage/me")
-async def my_usage(req: Request, frm: str | None = None, to: str | None = None):
-    u = need_user(req); f, t = range_args(frm, to)
+async def my_usage(req: Request):
+    import datetime as dt
+    u = need_user(req)
+    now = dt.datetime.now()
+    t_today = dt.datetime(now.year, now.month, now.day).timestamp()
+    t_month = dt.datetime(now.year, now.month, 1).timestamp()
+    def agg(c, since):
+        r = c.execute("SELECT COUNT(*) n, COALESCE(SUM(in_tokens),0) i, COALESCE(SUM(out_tokens),0) o, COALESCE(SUM(cached_tokens),0) k FROM usage WHERE user_id=? AND ts>=?", (u["id"], since)).fetchone()
+        return {"calls": r["n"], "in": r["i"], "out": r["o"], "total": r["i"] + r["o"], "cached": r["k"], "cost": cost(r["i"], r["o"])}
     with db() as c:
-        s = c.execute("SELECT COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE user_id=? AND ts>=? AND ts<?", (u["id"], f, t)).fetchone()
-        by = c.execute("SELECT feature, COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE user_id=? AND ts>=? AND ts<? GROUP BY feature ORDER BY n DESC", (u["id"], f, t)).fetchall()
-    return {"calls": s["n"], "in": s["i"] or 0, "out": s["o"] or 0, "cost": cost(s["i"], s["o"]),
-            "by_feature": [dict(r) | {"cost": cost(r["i"], r["o"])} for r in by]}
+        out = {"today": agg(c, t_today), "month": agg(c, t_month), "all": agg(c, 0)}
+        by = c.execute("SELECT feature, COUNT(*) n, COALESCE(SUM(in_tokens),0)+COALESCE(SUM(out_tokens),0) t FROM usage WHERE user_id=? GROUP BY feature ORDER BY t DESC", (u["id"],)).fetchall()
+    out["by_feature"] = [dict(r) for r in by]
+    return out
 
 @app.get("/api/admin/usage")
 async def admin_usage(req: Request, frm: str | None = None, to: str | None = None, user: str | None = None, limit: int = 300, q: str | None = None):
@@ -496,6 +520,7 @@ async def admin_usage(req: Request, frm: str | None = None, to: str | None = Non
                  SUM(CASE WHEN g.ok=0 THEN 1 ELSE 0 END) errors
                  FROM users u LEFT JOIN usage g ON g.user_id=u.id AND {w.replace('ts','g.ts').replace('user_id','g.user_id')}
                  GROUP BY u.id ORDER BY n DESC""", a).fetchall()
+        alltime = {r["user_id"]: r["t"] for r in c.execute("SELECT user_id, COALESCE(SUM(in_tokens),0)+COALESCE(SUM(out_tokens),0) t FROM usage GROUP BY user_id")}
         by_feature = c.execute(f"SELECT feature, COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE {w} GROUP BY feature ORDER BY n DESC", a).fetchall()
         daily = c.execute(f"SELECT date(ts,'unixepoch','localtime') d, COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE {w} GROUP BY d ORDER BY d", a).fetchall()
         recent = c.execute(f"""SELECT g.*, u.username FROM usage g JOIN users u ON u.id=g.user_id WHERE {wq.replace('ts','g.ts').replace('user_id','g.user_id').replace('question','g.question').replace('answer','g.answer').replace('paper','g.paper')}
@@ -504,7 +529,7 @@ async def admin_usage(req: Request, frm: str | None = None, to: str | None = Non
                  ORDER BY e.ts DESC LIMIT 300""", [f, t] + ([user] if user else [])).fetchall()
     return {"price": {"in": CFG["price_in"], "out": CFG["price_out"]}, "log_content": CFG["log_content"],
             "llm": {"provider": CFG["provider"], "model": CFG["anthropic_model"] if CFG["provider"] == "anthropic" else CFG["openai_model"]},
-            "per_user": [dict(r) | {"cost": cost(r["i"], r["o"])} for r in per_user],
+            "per_user": [dict(r) | {"cost": cost(r["i"], r["o"]), "all_total": alltime.get(r["id"], 0)} for r in per_user],
             "by_feature": [dict(r) | {"cost": cost(r["i"], r["o"])} for r in by_feature],
             "daily": [dict(r) for r in daily],
             "recent": [{k: r[k] for k in r.keys() if k not in ("prompt_head", "answer")} | {"has_answer": bool(r["answer"]), "cost": cost(r["in_tokens"], r["out_tokens"])} for r in recent],

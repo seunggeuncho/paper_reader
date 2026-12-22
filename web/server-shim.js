@@ -68,7 +68,7 @@ async function boot(){
 /* ---------- AI (sample) ---------- */
 function guessFeature(text,isChat){
  const t=String(text);
- if(t.includes('"tldr"'))return 'AI 분석';if(t.includes('"refs"'))return '참고문헌 추출';if(t.includes('"t":["한국어'))return '번역·해설';
+ if(t.includes('"tldr"')||t.includes('{"highlights"')||t.includes('{"glossary"'))return 'AI 분석';if(t.includes('"refs"'))return '참고문헌 추출';if(t.includes('"t":["한국어'))return '번역·해설';
  if(t.includes('"slides"'))return 'PPT 구성 추천';if(t.includes('"x":왼쪽%'))return 'PPT 그림 찾기';if(t.includes('장표 하나를 다듬어라'))return 'PPT 다듬기';
  if(t.includes('관련 연구'))return '관련 연구';if(t.includes('참고문헌 "'))return '참고문헌 설명';return isChat?'질문':'기타';
 }
@@ -79,12 +79,12 @@ async function sample(input,opts={}){
  const body={messages,images,feature:opts.__feature||guessFeature(messages[messages.length-1].content,isChat),paper:($('#dTitle')?.textContent||'').slice(0,200)};
  const r=await api('/api/llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:opts.signal});
  const rd=r.body.getReader(),dec=new TextDecoder();let text='';
- for(;;){const {value,done}=await rd.read();if(done)break;const delta=dec.decode(value,{stream:true});text+=delta;if(opts.onText)try{opts.onText({text,delta})}catch(e){}}
+ for(;;){const {value,done}=await rd.read();if(done){setTimeout(()=>window.__prRefreshTok?.(),1500);break}const delta=dec.decode(value,{stream:true});text+=delta;if(opts.onText)try{opts.onText({text,delta})}catch(e){}}
  return {text,truncated:false,sources:[]};
 }
 function parseJSON(t){
  t=String(t).replace(/```(?:json)?/gi,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw {code:'error',message:'AI가 형식에 맞지 않는 답을 했습니다'};
- const s=t.slice(a,b+1);try{return JSON.parse(s)}catch(e){return JSON.parse(s.replace(/,\s*([}\]])/g,'$1'))}
+ const s=t.slice(a,b+1);try{return JSON.parse(s)}catch(e){if(window.JSONRepair){try{return JSON.parse(window.JSONRepair.jsonrepair(s))}catch(e2){}}throw {code:'error',message:'AI 답의 형식이 깨졌습니다. 다시 시도해 주세요'}}
 }
 sample.json=async(prompt,opts={})=>{const r=await sample(String(prompt)+'\n\n반드시 JSON 하나만 출력하라. 설명 문장이나 코드블록 표시 없이 JSON만.',{...opts,onText:null});return parseJSON(r.text)};
 sample.limits=async()=>({images:!!me?.llm?.vision,webSearch:false});
@@ -117,21 +117,28 @@ window.claude={use:async name=>{await ready;return caps[name]??null}};
 /* ---------- 사용자 메뉴 ---------- */
 function addUserMenu(){
  const bar=document.querySelector('.appbar');if(!bar)return setTimeout(addUserMenu,100);
- bar.insertAdjacentHTML('beforeend',`<button class="ab" id="prMe" title="내 계정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lb">${esc(me.name)}</span><span id="prBadge" hidden style="background:#ff4f00;color:#fff;border-radius:99px;font-size:12px;padding:0 7px;line-height:18px"></span></button>`);
- $('#prMe').onclick=openMenu;
+ bar.insertAdjacentHTML('beforeend',`<button class="ab" id="prMe" title="내 계정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lb">${esc(me.name)}</span><span class="lb" id="prTok" style="font-size:12px;opacity:.75"></span><span id="prBadge" hidden style="background:#ff4f00;color:#fff;border-radius:99px;font-size:12px;padding:0 7px;line-height:18px"></span></button>`);
+ $('#prMe').onclick=openMenu;refreshTok();setInterval(refreshTok,60000);
  if(me.admin)fetch('/api/admin/users').then(r=>r.json()).then(L=>{const n=L.filter(u=>u.pending).length;if(n){const b=$('#prBadge');b.hidden=false;b.textContent=n;b.title='가입 승인 대기 '+n+'명'}}).catch(()=>{});
 }
+const fmtTok=n=>n>=1e6?(n/1e6).toFixed(n>=1e7?0:1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e5?0:1)+'K':String(n||0);
+async function refreshTok(){try{const u=await j('/api/usage/me');const t=$('#prTok');if(t){t.textContent='· '+fmtTok(u.all.total)+' 토큰';t.title=`전체 ${u.all.total.toLocaleString()} 토큰 · 이번 달 ${u.month.total.toLocaleString()} · 오늘 ${u.today.total.toLocaleString()}`}}catch(e){}}
+window.__prRefreshTok=refreshTok;
 function modal(html){const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;z-index:90;background:#0008;display:grid;place-items:center;padding:16px';w.innerHTML=`<div style="background:var(--pane,#fff);color:var(--ink,#111);border-radius:14px;padding:20px 22px;width:min(520px,100%);max-height:86vh;overflow:auto">${html}</div>`;w.onclick=e=>{if(e.target===w)w.remove()};document.body.appendChild(w);return w}
 async function openMenu(){
  const w=modal(`<div style="display:flex;align-items:center;gap:8px"><b style="font-size:18px;flex:1">${esc(me.name)} <span style="font-weight:400;color:#888;font-size:14px">(${esc(me.username)})</span></b><button class="ghost" data-x>닫기</button></div>
  <p class="note">AI: ${esc(me.llm.provider==='anthropic'?'Claude API':'회사 모델 서버')} · ${esc(me.llm.model)}</p>
- ${me.log_content?'<p class="note">AI 질문·답변은 팀 관리 목적으로 서버에 기록되며 관리자가 볼 수 있습니다.</p>':''}<h4 style="margin:14px 0 6px">최근 30일 내 사용량</h4><div id="prUse" class="note">불러오는 중…</div>
+ ${me.log_content?'<p class="note">AI 질문·답변은 팀 관리 목적으로 서버에 기록되며 관리자가 볼 수 있습니다.</p>':''}<h4 style="margin:14px 0 6px">내 AI 사용량</h4><div id="prUse" class="note">불러오는 중…</div>
  <div class="chips" style="margin-top:14px"><button class="ghost" data-pw>비밀번호 변경</button>${me.admin?`<a class="ghost" href="/admin.html" target="_blank">관리자 페이지${$('#prBadge')&&!$('#prBadge').hidden?` · 승인 대기 ${$('#prBadge').textContent}명`:''}</a>`:''}<button class="ghost" data-out>로그아웃</button></div><div id="prPw"></div>`);
  w.querySelector('[data-x]').onclick=()=>w.remove();
  w.querySelector('[data-out]').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload()};
  w.querySelector('[data-pw]').onclick=()=>{const b=w.querySelector('#prPw');b.innerHTML=`<div style="display:grid;gap:8px;margin-top:10px"><input type="password" id="pwO" class="input" placeholder="현재 비밀번호"><input type="password" id="pwN" class="input" placeholder="새 비밀번호(8자 이상)"><button class="btn" id="pwS">바꾸기</button><span id="pwM" class="note"></span></div>`;
   b.querySelector('#pwS').onclick=async()=>{try{await j('/api/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:$('#pwO').value,new:$('#pwN').value})});$('#pwM').textContent='바꿨습니다'}catch(e){$('#pwM').textContent=e.message||'실패'}}};
- try{const u=await j('/api/usage/me');w.querySelector('#prUse').innerHTML=`호출 <b>${u.calls}</b>회 · 입력 ${u.in.toLocaleString()} / 출력 ${u.out.toLocaleString()} 토큰${u.cost?` · 약 $${u.cost}`:''}<br>`+u.by_feature.map(f=>`${esc(f.feature)} ${f.n}회`).join(' · ')}catch(e){w.querySelector('#prUse').textContent='불러오지 못했습니다'}
+ try{const u=await j('/api/usage/me');const card=(l,x)=>`<div style="background:var(--bg,#eef0f3);border-radius:10px;padding:10px 12px"><div style="font-size:12px;color:#888">${l}</div><b style="font-size:22px;color:var(--navy,#1f2a5c)">${x.total.toLocaleString()}</b><div style="font-size:12px;color:#888">토큰 · ${x.calls}회${x.cost?` · 약 $${x.cost}`:''}</div></div>`;
+ const mx=Math.max(1,...u.by_feature.map(f=>f.t));
+ w.querySelector('#prUse').innerHTML=`<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px">${card('오늘',u.today)}${card('이번 달',u.month)}${card('전체 누적',u.all)}</div>`+
+  `<div style="font-size:12px;color:#888;margin-bottom:4px">기능별 (전체 누적 토큰)</div>`+u.by_feature.map(f=>`<div style="display:grid;grid-template-columns:7em minmax(0,1fr) 5.5em;gap:6px;align-items:center;font-size:13px;margin:3px 0"><span>${esc(f.feature)}</span><i style="display:block;height:10px;border-radius:3px;background:var(--navy,#1f2a5c);width:${f.t/mx*100}%"></i><span style="text-align:right">${fmtTok(f.t)}</span></div>`).join('')+
+  (u.all.cached?`<div style="font-size:12px;color:#888;margin-top:6px">이 중 ${u.all.cached.toLocaleString()} 토큰은 캐시로 처리되어 더 빠르고 저렴했습니다.</div>`:'')}catch(e){w.querySelector('#prUse').textContent='불러오지 못했습니다'}
 }
 
 /* ---------- 서비스 워커 ---------- */
