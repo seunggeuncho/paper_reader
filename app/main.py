@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
-APP_VERSION = "2026.12.23-3"  # 화면 오른쪽 위 이름 메뉴와 /api/version 에 표시됩니다
+APP_VERSION = "2026.12.23-4"  # 화면 오른쪽 위 이름 메뉴와 /api/version 에 표시됩니다
 WEB = Path(os.getenv("WEB_DIR", BASE / "web"))
 BLOBS = DATA / "blobs"
 DB_PATH = DATA / "app.db"
@@ -96,6 +96,8 @@ def init_db():
         scols = {x[1] for x in c.execute("PRAGMA table_info(shares)").fetchall()}
         if scols and "kind" not in scols:
             c.execute("ALTER TABLE shares ADD COLUMN kind TEXT DEFAULT 'file'")
+        if scols and "paper_blob" not in scols:
+            c.execute("ALTER TABLE shares ADD COLUMN paper_blob TEXT")
         bcols = {x[1] for x in c.execute("PRAGMA table_info(blobs)").fetchall()}
         if "name" not in bcols:
             c.execute("ALTER TABLE blobs ADD COLUMN name TEXT")
@@ -346,8 +348,10 @@ async def share_add(req: Request):
     with db() as c:
         kind = "paper" if b.get("kind") == "paper" else "file"
         old = c.execute("SELECT created FROM shares WHERE blob_id=?", (bid,)).fetchone()
-        c.execute("INSERT OR REPLACE INTO shares(blob_id,user_id,paper,paper_key,name,size,created,kind) VALUES(?,?,?,?,?,?,?,?)",
-                  (bid, u["id"], paper, paper_key(paper), name, r["size"], old["created"] if old else time.time(), kind))
+        pb = str(b.get("paper_blob") or "")
+        pb = pb if re.fullmatch(r"[0-9a-f]{32}", pb) else (bid if kind == "paper" else None)
+        c.execute("INSERT OR REPLACE INTO shares(blob_id,user_id,paper,paper_key,name,size,created,kind,paper_blob) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (bid, u["id"], paper, paper_key(paper), name, r["size"], old["created"] if old else time.time(), kind, pb))
     log_event(u["id"], "share", f"{name} · {paper[:60]}", req)
     return {"ok": True}
 
@@ -366,15 +370,17 @@ async def share_del(req: Request, bid: str):
 @app.get("/api/shared")
 async def share_list(req: Request, paper: str = "", kind: str = "file"):
     u = need_user(req)
-    q = "SELECT s.*, COALESCE(us.name, us.username) AS who FROM shares s LEFT JOIN users us ON us.id=s.user_id WHERE COALESCE(s.kind,'file')=?"
-    args: list = ["paper" if kind == "paper" else "file"]
+    q = "SELECT s.*, COALESCE(us.name, us.username) AS who FROM shares s LEFT JOIN users us ON us.id=s.user_id WHERE (?='all' OR COALESCE(s.kind,'file')=?)"
+    kk = "all" if kind == "all" else ("paper" if kind == "paper" else "file")
+    args: list = [kk, kk]
     if paper:
         q += " AND s.paper_key=?"; args.append(paper_key(paper))
-    q += " ORDER BY s.created DESC LIMIT 500"
+    q += " ORDER BY s.created DESC LIMIT 2000"
     with db() as c:
         rows = c.execute(q, args).fetchall()
     return [{"id": r["blob_id"], "paper": r["paper"], "name": r["name"], "size": r["size"], "t": r["created"] * 1000,
-             "who": r["who"] or "알 수 없음", "mine": r["user_id"] == u["id"], "kind": r["kind"] or "file"} for r in rows]
+             "who": r["who"] or "알 수 없음", "mine": r["user_id"] == u["id"], "kind": r["kind"] or "file",
+             "paper_blob": r["paper_blob"], "key": r["paper_key"]} for r in rows]
 
 @app.get("/_shared/{bid}")
 async def share_get(req: Request, bid: str):

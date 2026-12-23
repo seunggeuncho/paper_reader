@@ -101,6 +101,8 @@ const builtinRec=()=>({kind:'paper',id:BUILTIN,title:'Machine learning-enabled r
 
 async function openPaper(rec){
  $('lib').classList.remove('show');
+ // 예전에 올린 논문도 처음 열 때 한 번 팀 서가에 꽂음 (직접 끈 논문은 제외)
+ if(window.__PR_SERVER__&&rec?.src?.a&&rec.shared===undefined&&!rec.builtin&&ls.get('rv:shareDef',true))setTimeout(()=>sharePaper(rec,true).catch(()=>{}),1500);
  $('pages').innerHTML='<p class="note" style="text-align:center;padding:40px"><span class="spin"></span>논문을 여는 중…</p>';
  $('dTitle').textContent=rec.title;
  const d={rec,id:rec.id,pages:[],lines:[],tr:{},ai:null,hls:[],chat:[],deck:null,pdf:null,fullText:'',built:{},rendered:{}};
@@ -730,17 +732,17 @@ const fDate=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${S
 const TEAM={on:!!window.__PR_SERVER__};const shareDef=()=>ls.get('rv:shareDef',true);
 const paperName=()=>D?(D.ai?.title||D.rec.title||''):'';
 async function setShare(it,on){if(!it.ref?.a)return;
- const r=await fetch(on?'/api/share':'/api/share/'+it.ref.a,on?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blob_id:it.ref.a,paper:it.paper||paperName(),name:it.name})}:{method:'DELETE'});
+ const r=await fetch(on?'/api/share':'/api/share/'+it.ref.a,on?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blob_id:it.ref.a,paper:it.paper||paperName(),name:it.name,paper_blob:it.paperBlob||D?.rec?.src?.a||''})}:{method:'DELETE'});
  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||('HTTP '+r.status));it.shared=on}
 async function sharePaper(rec,on){if(!rec?.src?.a)throw new Error('서버에 올라간 PDF가 아닙니다');
  const r=await fetch(on?'/api/share':'/api/share/'+rec.src.a,on?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blob_id:rec.src.a,paper:rec.title,name:(rec.title||'paper').slice(0,120)+'.pdf',kind:'paper'})}:{method:'DELETE'});
  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||('HTTP '+r.status));rec.shared=on;await KV.saveRec(rec)}
 async function importShared(x){
  const lib=await KV.lib();const same=lib.find(r=>r.from===x.id||(r.title||'').trim().toLowerCase()===(x.paper||'').trim().toLowerCase());
- if(same){$('teamOv').hidden=true;openPaper(same);toast('이미 내 논문에 있는 논문이라 그걸 열었습니다',2500);return}
+ if(same){closeTeam();openPaper(same);toast('이미 내 논문에 있는 논문이라 그걸 열었습니다',2500);return}
  toast('팀원 논문을 내 논문으로 가져오는 중…',6000);
  const r=await fetch('/_shared/'+x.id+'?dl=1');if(!r.ok){toast('불러오지 못했습니다 (HTTP '+r.status+')',4000);return}
- const b=await r.blob();$('teamOv').hidden=true;
+ const b=await r.blob();closeTeam();
  await addPdf(new File([b],(x.paper||'paper').slice(0,100)+'.pdf',{type:'application/pdf'}),{noShare:true,from:x.id});
 }
 async function loadTeamHere(){const box=$('teamHere');if(!box||!D)return;const doc=D;
@@ -752,37 +754,92 @@ function teamItem(x,showPaper){return `<div class="fitem"><span class="fext e-${
 let teamMode=ls.get('rv:teamMode','paper');
 const dayKey=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
 const dayLabel=k=>{const today=dayKey(Date.now()),yest=dayKey(Date.now()-864e5),w='일월화수목금토'[new Date(k+'T00:00').getDay()];return k===today?`오늘 (${k})`:k===yest?`어제 (${k})`:`${k} (${w})`};
-let teamKind=ls.get('rv:teamKind','file');
-function paperItem(x){return `<div class="fitem"><span class="fext e-pdf">PDF</span><div class="fmain"><div class="fname" title="${esc(x.paper||x.name)}">${esc(x.paper||x.name)}</div><div class="note">${esc(x.who)}${x.mine?' (나)':''} · ${fSize(x.size)} · ${fDate(x.t)}</div></div><a class="ghost" href="/_shared/${esc(x.id)}" target="_blank" rel="noopener">PDF 보기</a>${x.mine?'':`<button class="btn" data-imp="${esc(x.id)}">내 논문으로 읽기</button>`}</div>`}
+
+/* =============== 팀 자료실 (논문 서가 + 논문별 리뷰 자료 + 타임라인) =============== */
+const TL={L:[],q:'',who:'',sort:ls.get('rv:tlSort','recent'),view:ls.get('rv:tlView','shelf'),open:null,mineKeys:new Set()};
+const pkey=t=>String(t||'').toLowerCase().replace(/[^0-9a-z가-힣]/g,'').slice(0,80);
+const hsh=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h};
+const COV=[['#1f2a5c','#34478f'],['#0f4c5c','#17808f'],['#5a2346','#8c3b6c'],['#3f3a12','#7a6c1f'],['#23395b','#406ea0'],['#4a2a18','#8a5432'],['#173f33','#2f7a5f'],['#3a2558','#6a46a0']];
+const AVC=['#e5484d','#0090ff','#30a46c','#f76b15','#8e4ec6','#12a594','#d6409f','#ffb224'];
+const av=(n,sz=26)=>`<span class="tl-av" title="${esc(n)}" style="--s:${sz}px;background:${AVC[hsh(n)%AVC.length]}">${esc(String(n||'?').trim().slice(0,1))}</span>`;
+const relT=t=>{const s=(Date.now()-t)/1000;if(s<60)return '방금';if(s<3600)return Math.floor(s/60)+'분 전';if(s<86400)return Math.floor(s/3600)+'시간 전';if(s<172800)return '어제';const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()}`};
+function tlGroups(L){
+ const G=new Map(),byKey=new Map();
+ for(const x of L.filter(x=>x.kind==='paper')){const g={id:x.id,paper:x,title:x.paper||x.name.replace(/\.pdf$/i,''),files:[],key:x.key||pkey(x.paper)};G.set(g.id,g);if(!byKey.has(g.key))byKey.set(g.key,g)}
+ for(const f of L.filter(x=>x.kind!=='paper')){const k=f.key||pkey(f.paper);let g=(f.paper_blob&&G.get(f.paper_blob))||byKey.get(k);
+  if(!g){g={id:'k:'+k,paper:null,title:f.paper||'(논문 정보 없음)',files:[],key:k};G.set(g.id,g);byKey.set(k,g)}g.files.push(f)}
+ for(const g of G.values()){g.files.sort((a,b)=>b.t-a.t);g.last=Math.max(g.paper?.t||0,...g.files.map(f=>f.t));g.people=[...new Set([g.paper?.who,...g.files.map(f=>f.who)].filter(Boolean))]}
+ return [...G.values()]}
+function countUp(el,to){if(!el)return;const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;if(rm||to<2){el.textContent=to;return}const t0=performance.now(),d=700;const f=n=>{const p=Math.min(1,(n-t0)/d),e=1-Math.pow(1-p,3);el.textContent=Math.round(to*e);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
 async function openTeam(){
- const ov=$('teamOv');ov.hidden=false;const L0=$('teamList');L0.innerHTML='<p class="note"><span class="spin"></span>불러오는 중…</p>';
- let L=[];
- $('teamKinds').innerHTML=[['file','리뷰 자료'],['paper','논문']].map(([k,l])=>`<button class="${teamKind===k?'on':''}" data-tk="${k}">${l}</button>`).join('');
- $('teamKinds').onclick=e=>{const b=e.target.closest('[data-tk]');if(!b)return;teamKind=b.dataset.tk;ls.set('rv:teamKind',teamKind);openTeam()};
- try{L=await (await fetch('/api/shared?kind='+teamKind)).json()}catch(e){L0.innerHTML='<p class="note">불러오지 못했습니다: '+esc(e.message||e)+'</p>';return}
- if(!L.length){L0.innerHTML=teamKind==='paper'?'<p class="note">아직 팀에 공유된 논문이 없습니다. 새로 올리는 논문은 자동으로 공유되고(리뷰 자료 탭의 공유 설정을 따름), 예전 논문은 \'내 논문\'에서 \'팀에 논문 공유\'를 누르면 여기에 올라옵니다.</p>':'<p class="note">아직 팀에 공유된 자료가 없습니다. 각 논문의 \'리뷰 자료\' 탭 보관함에 파일을 올리면(팀 공유 켜짐) 여기에 모입니다.</p>';$('teamModes').innerHTML='';return}
- const modes=teamKind==='paper'?[['list','목록'],['user','사용자별'],['date','날짜별']]:[['paper','논문별'],['user','사용자별'],['date','날짜별']];
- if(!modes.some(m=>m[0]===teamMode))teamMode=modes[0][0];
- const draw=()=>{
-  $('teamModes').innerHTML=modes.map(([k,l])=>`<button class="ghost ${teamMode===k?'on':''}" data-tm="${k}">${l}</button>`).join('');
-  const q=($('teamQ').value||'').toLowerCase();
-  const F=L.filter(x=>!q||(x.name+' '+x.who+' '+(x.paper||'')).toLowerCase().includes(q));
-  const keyOf=x=>teamMode==='user'?(x.who||'알 수 없음'):teamMode==='date'?dayKey(x.t):teamMode==='list'?'전체 논문':(x.paper||'(논문 정보 없음)');
-  const g=new Map();for(const x of F){const k=keyOf(x);if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
-  let keys=[...g.keys()];
-  if(teamMode==='date')keys.sort((a,b)=>b.localeCompare(a));
-  else keys.sort((a,b)=>Math.max(...g.get(b).map(x=>x.t))-Math.max(...g.get(a).map(x=>x.t)));
-  const head=k=>teamMode==='date'?dayLabel(k):k;
-  L0.innerHTML=keys.length?keys.map(k=>{const items=g.get(k).sort((a,b)=>b.t-a.t);
-   const sub=teamKind==='paper'?`${items.length}편`:teamMode==='paper'?`${new Set(items.map(x=>x.who)).size}명`:teamMode==='user'?`논문 ${new Set(items.map(x=>x.paper)).size}편`:`${new Set(items.map(x=>x.who)).size}명`;
-   return `<div class="tmgrp"><div class="tmpaper">${esc(head(k))} <span class="note">${teamKind==='paper'?sub:items.length+'개 · '+sub}</span></div><div class="flist">${items.map(x=>teamKind==='paper'?paperItem(x):teamItem(x,teamMode!=='paper')).join('')}</div></div>`}).join(''):'<p class="note">찾는 자료가 없습니다</p>';
- };
- $('teamModes').onclick=e=>{const b=e.target.closest('[data-tm]');if(!b)return;teamMode=b.dataset.tm;ls.set('rv:teamMode',teamMode);draw()};
- $('teamQ').oninput=draw;draw();
+ const ov=$('teamOv');ov.hidden=false;document.body.classList.add('tl-lock');closeTlDrawer(true);
+ $('teamList').innerHTML=`<div class="tl-grid">${Array.from({length:8},(_,i)=>`<div class="tl-card tl-skel" style="--i:${i}"><div class="tl-cover"></div><div class="tl-meta"><i></i><i></i><i></i></div></div>`).join('')}</div>`;
+ $('tlStats').innerHTML='';$('tlPeople').innerHTML='';
+ try{TL.L=await (await fetch('/api/shared?kind=all')).json();const lib=await KV.lib();TL.mineKeys=new Set(lib.map(r=>pkey(r.title)));TL.lib=lib}
+ catch(e){$('teamList').innerHTML=`<div class="tl-empty"><b>불러오지 못했습니다</b><span>${esc(e.message||e)}</span></div>`;return}
+ tlDraw(true)}
+function tlDraw(first){
+ const G=tlGroups(TL.L),q=TL.q.trim().toLowerCase();
+ const people=new Map();for(const x of TL.L)people.set(x.who,(people.get(x.who)||0)+1);
+ if(first){const nP=G.filter(g=>g.paper).length,nF=TL.L.filter(x=>x.kind!=='paper').length;
+  $('tlStats').innerHTML=`<span><b data-cu="${nP}">0</b>편의 논문</span><span><b data-cu="${nF}">0</b>개의 리뷰 자료</span><span><b data-cu="${people.size}">0</b>명 참여</span>`;
+  $('tlStats').querySelectorAll('[data-cu]').forEach(el=>countUp(el,+el.dataset.cu))}
+ $('tlPeople').innerHTML=`<button class="tl-chip ${TL.who?'':'on'}" data-who="">전체</button>`+[...people.entries()].sort((a,b)=>b[1]-a[1]).map(([n,c])=>`<button class="tl-chip ${TL.who===n?'on':''}" data-who="${esc(n)}">${av(n,20)}${esc(n)}<em>${c}</em></button>`).join('');
+ document.querySelectorAll('#tlView [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===TL.view));$('tlSort').value=TL.sort;$('tlSort').hidden=TL.view!=='shelf';
+ const match=g=>(!TL.who||g.people.includes(TL.who))&&(!q||(g.title+' '+g.people.join(' ')+' '+g.files.map(f=>f.name).join(' ')).toLowerCase().includes(q));
+ let V=G.filter(match);
+ if(!TL.L.length){$('teamList').innerHTML=`<div class="tl-empty"><div class="tl-empty-ic">📚</div><b>아직 서가가 비어 있습니다</b><span>논문을 올리면 자동으로 여기에 꽂히고, 각 논문의 '리뷰 자료' 탭에 올린 PPT·PDF가 그 논문 안에 모입니다.</span></div>`;return}
+ if(TL.view==='feed'){tlFeed(G,q);return}
+ V.sort(TL.sort==='files'?(a,b)=>b.files.length-a.files.length||b.last-a.last:TL.sort==='title'?(a,b)=>a.title.localeCompare(b.title,'ko'):(a,b)=>b.last-a.last);
+ if(!V.length){$('teamList').innerHTML='<div class="tl-empty"><b>찾는 자료가 없습니다</b><span>검색어나 사람 필터를 바꿔 보세요.</span></div>';return}
+ $('teamList').innerHTML=`<div class="tl-grid">${V.map((g,i)=>{const [c1,c2]=COV[hsh(g.key||g.title)%COV.length],isNew=Date.now()-g.last<3*864e5,mine=TL.mineKeys.has(g.key);
+  return `<article class="tl-card" tabindex="0" style="--i:${Math.min(i,24)}" data-g="${esc(g.id)}">
+   <div class="tl-cover" style="--c1:${c1};--c2:${c2}"><span class="tl-cv-k">${g.paper?'PDF':'자료만'}</span>${isNew?'<span class="tl-new">NEW</span>':''}<span class="tl-cv-t">${esc(g.title)}</span><span class="tl-cv-n">${g.files.length?`<b>${g.files.length}</b> 리뷰 자료`:'리뷰 자료 없음'}</span></div>
+   <div class="tl-meta"><b class="tl-title" title="${esc(g.title)}">${esc(g.title)}</b>
+    <div class="tl-sub">${g.paper?`${esc(g.paper.who)} 등록`:'PDF 미공유'} · ${relT(g.last)}${mine?' · <span class="tl-mine">내 서재</span>':''}</div>
+    <div class="tl-foot"><div class="tl-avs">${g.people.slice(0,5).map(n=>av(n,24)).join('')}${g.people.length>5?`<span class="tl-more">+${g.people.length-5}</span>`:''}</div><span class="tl-go">열어 보기 →</span></div></div></article>`}).join('')}</div>`}
+function tlFeed(G,q){
+ const gOf=new Map();for(const g of G){if(g.paper)gOf.set(g.paper.id,g);for(const f of g.files)gOf.set(f.id,g)}
+ const E=TL.L.filter(x=>(!TL.who||x.who===TL.who)&&(!q||(x.name+' '+x.who+' '+(x.paper||'')).toLowerCase().includes(q))).sort((a,b)=>b.t-a.t);
+ if(!E.length){$('teamList').innerHTML='<div class="tl-empty"><b>표시할 활동이 없습니다</b></div>';return}
+ let last='',i=0;const out=[];
+ for(const x of E){const k=dayKey(x.t);if(k!==last){out.push(`<div class="tl-day">${dayLabel(k)}</div>`);last=k}
+  const g=gOf.get(x.id);out.push(`<div class="tl-ev" style="--i:${Math.min(i++,30)}" data-g="${esc(g?.id||'')}">${av(x.who,34)}<div class="tl-ev-b"><div>${x.kind==='paper'?`<b>${esc(x.who)}</b>님이 논문을 등록했습니다`:`<b>${esc(x.who)}</b>님이 리뷰 자료를 올렸습니다`}</div>
+   <div class="tl-ev-c"><span class="fext e-${x.kind==='paper'?'pdf':esc(fExt(x.name).toLowerCase())}">${x.kind==='paper'?'PDF':esc(fExt(x.name))}</span><span class="tl-ev-n">${esc(x.kind==='paper'?(x.paper||x.name):x.name)}</span></div>
+   ${x.kind!=='paper'&&x.paper?`<div class="tl-ev-p">${esc(x.paper)}</div>`:''}</div><time>${new Date(x.t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}</time></div>`)}
+ $('teamList').innerHTML=`<div class="tl-feed">${out.join('')}</div>`}
+function tlFileRow(f){const ext=fExt(f.name),view=/pdf|png|jpe?g/i.test(ext);return `<div class="tl-file"><span class="fext e-${esc(ext.toLowerCase())}">${esc(ext)}</span><div class="tl-file-b"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${fSize(f.size)} · ${relT(f.t)}</span></div>${view?`<a class="ghost" href="/_shared/${esc(f.id)}" target="_blank" rel="noopener">열기</a>`:''}<a class="ghost" href="/_shared/${esc(f.id)}?dl=1" download="${esc(f.name)}">내려받기</a></div>`}
+function openTlDrawer(id){
+ const g=tlGroups(TL.L).find(x=>x.id===id);if(!g)return;TL.open=id;const [c1,c2]=COV[hsh(g.key||g.title)%COV.length];
+ const inLib=(TL.lib||[]).find(r=>pkey(r.title)===g.key||(g.paper&&r.from===g.paper.id));
+ const byWho=new Map();for(const f of g.files){if(!byWho.has(f.who))byWho.set(f.who,[]);byWho.get(f.who).push(f)}
+ const d=$('tlDrawer');
+ d.innerHTML=`<div class="tl-dh" style="--c1:${c1};--c2:${c2}"><button class="tl-dx" id="tlDx" aria-label="닫기">✕</button><span class="tl-cv-k">${g.paper?'PDF':'자료만'}</span><h3>${esc(g.title)}</h3>
+   <div class="tl-dm">${g.paper?`${av(g.paper.who,22)} ${esc(g.paper.who)}님 등록 · ${new Date(g.paper.t).toLocaleDateString('ko-KR')} · ${fSize(g.paper.size)}`:'이 논문의 PDF는 아직 공유되지 않았습니다'}</div></div>
+  <div class="tl-da">${g.paper?`<a class="ghost" href="/_shared/${esc(g.paper.id)}" target="_blank" rel="noopener">PDF 보기</a>`:''}
+   ${inLib?`<button class="btn" data-tlopen="${esc(inLib.id)}">내 서재에서 열기</button>`:g.paper&&!g.paper.mine?`<button class="btn" data-tlimp="${esc(g.paper.id)}">내 논문으로 가져와 읽기</button>`:''}</div>
+  <div class="tl-ds"><h4>리뷰 자료 <em>${g.files.length}</em></h4>
+   ${g.files.length?[...byWho.entries()].map(([w,fs],i)=>`<div class="tl-who" style="--i:${i}"><div class="tl-who-h">${av(w,28)}<b>${esc(w)}</b><span>${fs.length}개</span></div>${fs.map(tlFileRow).join('')}</div>`).join('')
+   :`<div class="tl-empty sm"><b>아직 리뷰 자료가 없습니다</b><span>이 논문을 열고 '리뷰 자료' 탭에 PPT·PDF를 올리면 여기에 모입니다.</span></div>`}</div>`;
+ d.hidden=false;requestAnimationFrame(()=>d.classList.add('on'));$('teamOv').classList.add('dr');
+ document.querySelectorAll('#teamList [data-g]').forEach(c=>c.classList.toggle('sel',c.dataset.g===id))}
+function closeTlDrawer(now){const d=$('tlDrawer');if(!d)return;d.classList.remove('on');$('teamOv').classList.remove('dr');TL.open=null;document.querySelectorAll('#teamList .sel').forEach(c=>c.classList.remove('sel'));if(now)d.hidden=true;else setTimeout(()=>{if(!TL.open)d.hidden=true},280)}
+function closeTeam(){closeTlDrawer(true);$('teamOv').hidden=true;document.body.classList.remove('tl-lock')}
+if(TEAM.on){
+ document.body.appendChild($('teamOv')); // 앱 레이아웃 밖(맨 위)에 띄움
+ $('teamBtn').hidden=false;$('teamBtn').onclick=openTeam;$('teamX').onclick=closeTeam;
+ $('teamQ').oninput=e=>{TL.q=e.target.value;tlDraw()};
+ $('tlSort').onchange=e=>{TL.sort=e.target.value;ls.set('rv:tlSort',TL.sort);tlDraw()};
+ $('tlView').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;TL.view=b.dataset.v;ls.set('rv:tlView',TL.view);tlDraw()};
+ $('tlPeople').onclick=e=>{const b=e.target.closest('[data-who]');if(!b)return;TL.who=b.dataset.who;tlDraw()};
+ $('teamList').addEventListener('click',e=>{const c=e.target.closest('[data-g]');if(c&&c.dataset.g)openTlDrawer(c.dataset.g)});
+ $('teamList').addEventListener('keydown',e=>{if(e.key==='Enter'){const c=e.target.closest('[data-g]');if(c)openTlDrawer(c.dataset.g)}});
+ $('tlDrawer').addEventListener('click',async e=>{
+  if(e.target.closest('#tlDx')){closeTlDrawer();return}
+  const o=e.target.closest('[data-tlopen]');if(o){const rec=(TL.lib||[]).find(r=>r.id===o.dataset.tlopen);closeTeam();if(rec)openPaper(rec);return}
+  const im=e.target.closest('[data-tlimp]');if(im){im.disabled=true;im.textContent='가져오는 중…';const x=TL.L.find(y=>y.id===im.dataset.tlimp);if(x){closeTeam();await importShared(x)}}});
+ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('teamOv').hidden)return;e.stopImmediatePropagation();if(TL.open)closeTlDrawer();else closeTeam()},true);
 }
-$('teamList')&&$('teamList').addEventListener('click',async e=>{const b=e.target.closest('[data-imp]');if(!b)return;b.disabled=true;try{const L=await (await fetch('/api/shared?kind=paper')).json();const x=L.find(y=>y.id===b.dataset.imp);if(x)await importShared(x)}catch(err){toast('가져오기 실패: '+(err.message||err),4000)}b.disabled=false});
-if(TEAM.on){$('teamBtn').hidden=false;$('teamBtn').onclick=openTeam;$('teamX').onclick=()=>{$('teamOv').hidden=true};$('teamOv').addEventListener('click',e=>{if(e.target.id==='teamOv')$('teamOv').hidden=true});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('teamOv').hidden){$('teamOv').hidden=true;e.stopImmediatePropagation()}},true)}
 const F_ACCEPT='.pdf,.pptx,.ppt,.docx,.doc,.xlsx,.xls,.hwp,.hwpx,.txt,.md,.csv,.zip,.png,.jpg,.jpeg';
 function filesHtml(){const F=D.files||[];
  return `<div class="fbox" id="fbox"><div class="fhead"><h4 style="margin:0">리뷰 자료 보관함 <span class="note">${F.length}개</span></h4><button class="ghost" id="fAdd">+ 파일 올리기</button><input type="file" id="fIn" multiple accept="${F_ACCEPT}" hidden></div>
@@ -796,8 +853,8 @@ async function addFiles(list,src='upload'){
  for(const f of list){
   if(f.size>64*1048576){toast(`${f.name}: 64 MB 이하만 올릴 수 있습니다`,4000);continue}
   if(up){up.hidden=false;up.innerHTML=`<span class="spin"></span>${esc(f.name)} 올리는 중…`}
-  try{const ref=await BLOB.put(f);const it={id:'f'+uid8(),name:f.name||'파일',size:f.size,type:f.type||'',ref,t:Date.now(),src,pid:doc.id,paper:doc.ai?.title||doc.rec.title||''};
-   if(TEAM.on&&shareDef()&&ref?.a)try{await setShare(it,true)}catch(e){toast('팀 공유 실패: '+e.message,4000)}
+  try{const ref=await BLOB.put(f);const it={id:'f'+uid8(),name:f.name||'파일',size:f.size,type:f.type||'',ref,t:Date.now(),src,pid:doc.id,paper:doc.ai?.title||doc.rec.title||'',paperBlob:doc.rec.src?.a||''};
+   if(TEAM.on&&shareDef()&&ref?.a)try{await setShare(it,true);if(doc.rec.src?.a&&doc.rec.shared!==true&&doc.rec.shared!==false)await sharePaper(doc.rec,true).catch(()=>{})}catch(e){toast('팀 공유 실패: '+e.message,4000)}
    doc.files=[it,...(doc.files||[])];await KV.set(doc.id,'file',it.id,it);if(D===doc)stats()}
   catch(e){toast(`${f.name} 올리기 실패: ${errMsg(e)}`,5000)}
  }
