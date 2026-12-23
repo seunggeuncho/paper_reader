@@ -76,6 +76,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .fitem .ghost{padding:4px 10px;font-size:13px}
 .fext{flex:none;min-width:42px;text-align:center;font:700 11px/1 "Pretendard Variable",Pretendard;padding:7px 4px;border-radius:6px;background:#5b5f66;color:#fff}
 .fext.e-pptx,.fext.e-ppt{background:#c4442b}.fext.e-pdf{background:#d1242f}.fext.e-docx,.fext.e-doc{background:#2b579a}.fext.e-xlsx,.fext.e-xls,.fext.e-csv{background:#217346}.fext.e-hwp,.fext.e-hwpx{background:#1d7fd1}
+.fsh.on{border-color:var(--acc);color:var(--acc);background:var(--soft)}
+.teamov{position:fixed;inset:0;z-index:900;background:#0008;display:grid;place-items:center;padding:20px}.teamov[hidden]{display:none}
+.teambox{background:var(--pane);border-radius:14px;width:min(820px,100%);max-height:86vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px #0006}
+.teamhd{display:flex;gap:8px;align-items:center;margin-bottom:8px}.teamhd input{flex:0 1 260px;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--pane);color:var(--ink);font:inherit;font-size:14px}
+.tmgrp{margin:14px 0}.tmpaper{font-weight:700;margin-bottom:6px}
+.fitem a.ghost{padding:4px 10px;font-size:13px;text-decoration:none;color:var(--ink)}
 .fup{margin-top:8px;font-size:13px;color:var(--mute)}.fup[hidden]{display:none}
 .tb .ti{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
 .vpgo{border:1px solid var(--acc);color:var(--acc);background:var(--soft);border-radius:99px;padding:3px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
@@ -299,22 +305,23 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
 }
 </style>
 <div class="zoomov" id="zoomOv" hidden><div class="zbar"><span id="zInfo"></span><span class="zsp"></span><button id="zOut" title="축소 (-)">−</button><span id="zPct">100%</span><button id="zIn" title="확대 (+)">+</button><button id="zFitB" title="화면에 맞춤 (0)">맞춤</button><button id="zAsk" class="pri">질문에 넣기</button><button id="zSave">이미지 저장</button><button id="zClose" title="닫기 (Esc)">✕</button></div><div class="zstage" id="zStage"></div><div class="zhelp">휠: 확대·축소 · 드래그: 이동 · 더블클릭: 맞춤↔크게 · Esc: 닫기</div></div>
+<div class="teamov" id="teamOv" hidden><div class="teambox"><div class="teamhd"><b style="font-size:18px;flex:1">팀 자료실</b><input id="teamQ" placeholder="논문 제목·파일·이름 검색"><button class="ghost" id="teamX">닫기</button></div><p class="note" style="margin:0 0 10px">팀원들이 '팀 공유'로 올린 논문 리뷰 PPT·PDF·문서입니다. 논문별로 묶어 보여 줍니다.</p><div id="teamList"></div></div></div>
 <div class="hint" id="hint">원문에서 궁금한 영역을 드래그하세요 · Esc 취소</div>
 <div class="toast" id="toast"></div>
 <div class="pop" id="pop"></div>
 <div class="lib" id="lib"><div class="box">
  <div class="trow"><h2 style="flex:1">내 논문 · 리뷰 보관함</h2><button class="tb" id="libClose">닫기</button></div>
- <p class="note" id="libNote">PDF를 올리면 원문·번역·하이라이트·메모·질문·PPT가 논문별로 저장되어, 껐다 켜도 읽던 쪽부터 이어집니다.</p>
+ <p class="note" id="libNote">PDF를 올리면 원문·번역·하이라이트·메모·질문·리뷰 자료가 논문별로 저장되어, 껐다 켜도 읽던 쪽부터 이어집니다.</p>
  <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf" hidden><b>PDF 파일을 끌어다 놓거나 눌러서 선택</b><br><span class="note">최대 32 MB · 올리면 요약·하이라이트·용어·참고문헌을 자동으로 분석합니다</span></label>
  <div id="libList"></div>
  <div class="chips" id="installRow" style="margin-top:14px"></div>
 </div></div>
 <div class="app" id="app">
  <header class="appbar">
-  <div class="brand"><a class="team" href="/" title="처음 화면으로" style="text-decoration:none">FDAE</a><span class="mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 11.5h5"/></svg></span><span class="app-name"><b>논문 리더</b><small>읽기 · 번역 · 리뷰 PPT</small></span></div>
+  <div class="brand"><a class="team" href="/" title="처음 화면으로" style="text-decoration:none">FDAE</a><span class="mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 11.5h5"/></svg></span><span class="app-name"><b>논문 리더</b><small>읽기 · 번역 · 리뷰 자료</small></span></div>
   <button class="ab" id="libBtn" title="내 논문" aria-label="내 논문"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1.5"/><rect x="14" y="3" width="7" height="18" rx="1.5"/></svg><span class="lb">내 논문</span></button>
   <button class="ab pri" id="addBtn" title="PDF 추가" aria-label="PDF 추가"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span class="lb">PDF 추가</span></button>
-  <button class="ab" id="tourBtn" title="사용법 둘러보기" aria-label="사용법 둘러보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.5-2.7 4"/><path d="M12 17.6h.01"/></svg><span class="lb">사용법</span></button>
+  <button class="ab" id="teamBtn" hidden title="팀원들이 공유한 리뷰 PPT·자료" aria-label="팀 자료"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 13.8c2.9-.4 5.5 1.5 5.5 4.7"/></svg><span class="lb">팀 자료</span></button><button class="ab" id="tourBtn" title="사용법 둘러보기" aria-label="사용법 둘러보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.5-2.7 4"/><path d="M12 17.6h.01"/></svg><span class="lb">사용법</span></button>
   <button class="ab" id="instTop" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="lb">앱으로 설치</span></button>
  </header>
  <main class="left" id="left">
@@ -341,7 +348,6 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
    <div class="pn" id="pn">–<small></small></div>
    <button class="vpgo" id="vpGo" hidden title="왼쪽 PDF에서 보고 있는 쪽으로 오른쪽 창을 맞춥니다"></button>
    <label class="auto" title="켜면 왼쪽 PDF를 넘길 때 오른쪽 창도 같이 넘어갑니다. 끄면 왼쪽 쪽을 누를 때만 따라갑니다."><input type="checkbox" id="linkChk"> PDF와 같이 넘기기</label>
-   <label class="auto"><input type="checkbox" id="autoShow"> 항상 펼치기</label>
    <button class="nav" id="prev" aria-label="이전 페이지">‹</button>
    <button class="nav" id="next" aria-label="다음 페이지">›</button>
   </div>

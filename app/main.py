@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
+APP_VERSION = "2026.12.23-1"  # 화면 오른쪽 위 이름 메뉴와 /api/version 에 표시됩니다
 WEB = Path(os.getenv("WEB_DIR", BASE / "web"))
 BLOBS = DATA / "blobs"
 DB_PATH = DATA / "app.db"
@@ -80,6 +81,8 @@ def init_db():
         CREATE INDEX IF NOT EXISTS usage_user_ts ON usage(user_id, ts);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, user_id TEXT, kind TEXT, detail TEXT, ip TEXT);
         CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+        CREATE TABLE IF NOT EXISTS shares(blob_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, paper TEXT, paper_key TEXT, name TEXT, size INTEGER, created REAL);
+        CREATE INDEX IF NOT EXISTS shares_key ON shares(paper_key);
         """)
         ucols=[r[1] for r in c.execute("PRAGMA table_info(usage)")]
         for col in ("question", "answer", "cached_tokens"):
@@ -212,10 +215,14 @@ async def change_pw(req: Request):
         c.execute("UPDATE users SET pw=? WHERE id=?", (hash_pw(new), u["id"]))
     return {"ok": True}
 
+@app.get("/api/version")
+async def version():
+    return {"version": APP_VERSION}
+
 @app.get("/api/me")
 async def me(req: Request):
     u = need_user(req)
-    return {"id": u["id"], "username": u["username"], "name": u["name"] or u["username"], "admin": bool(u["is_admin"]),
+    return {"id": u["id"], "username": u["username"], "name": u["name"] or u["username"], "admin": bool(u["is_admin"]), "version": APP_VERSION,
             "log_content": CFG["log_content"],
             "llm": {"provider": CFG["provider"], "vision": CFG["vision"],
                     "model": CFG["anthropic_model"] if CFG["provider"] == "anthropic" else CFG["openai_model"]}}
@@ -319,7 +326,66 @@ async def blob_del(req: Request, bid: str):
     (BLOBS / bid).unlink(missing_ok=True)
     with db() as c:
         c.execute("DELETE FROM blobs WHERE id=?", (bid,))
+        c.execute("DELETE FROM shares WHERE blob_id=?", (bid,))
     return {"ok": True}
+
+# ---------------- 팀 공유 자료 (리뷰 PPT·문서) ----------------
+def paper_key(title: str) -> str:
+    return re.sub(r"[^0-9a-z가-힣]", "", (title or "").lower())[:80]
+
+@app.post("/api/share")
+async def share_add(req: Request):
+    u = need_user(req); b = await req.json()
+    bid = str(b.get("blob_id", ""))
+    r = _blob_row(u, bid)  # 내 파일만 공유 가능
+    paper = str(b.get("paper", ""))[:300]
+    name = str(b.get("name", "") or (r["name"] if "name" in r.keys() else "") or "파일")[:200]
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO shares VALUES(?,?,?,?,?,?,?)", (bid, u["id"], paper, paper_key(paper), name, r["size"], time.time()))
+    log_event(u["id"], "share", f"{name} · {paper[:60]}", req)
+    return {"ok": True}
+
+@app.delete("/api/share/{bid}")
+async def share_del(req: Request, bid: str):
+    u = need_user(req)
+    with db() as c:
+        row = c.execute("SELECT user_id FROM shares WHERE blob_id=?", (bid,)).fetchone()
+        if not row:
+            return {"ok": True}
+        if row["user_id"] != u["id"] and not u["is_admin"]:
+            raise HTTPException(403, "올린 사람만 공유를 끌 수 있습니다")
+        c.execute("DELETE FROM shares WHERE blob_id=?", (bid,))
+    return {"ok": True}
+
+@app.get("/api/shared")
+async def share_list(req: Request, paper: str = ""):
+    u = need_user(req)
+    q = "SELECT s.*, COALESCE(us.name, us.username) AS who FROM shares s LEFT JOIN users us ON us.id=s.user_id"
+    args: list = []
+    if paper:
+        q += " WHERE s.paper_key=?"; args.append(paper_key(paper))
+    q += " ORDER BY s.created DESC LIMIT 500"
+    with db() as c:
+        rows = c.execute(q, args).fetchall()
+    return [{"id": r["blob_id"], "paper": r["paper"], "name": r["name"], "size": r["size"], "t": r["created"] * 1000,
+             "who": r["who"] or "알 수 없음", "mine": r["user_id"] == u["id"]} for r in rows]
+
+@app.get("/_shared/{bid}")
+async def share_get(req: Request, bid: str):
+    u = need_user(req)
+    if not re.fullmatch(r"[0-9a-f]{32}", bid):
+        raise HTTPException(404)
+    with db() as c:
+        s = c.execute("SELECT * FROM shares WHERE blob_id=?", (bid,)).fetchone()
+        b = c.execute("SELECT * FROM blobs WHERE id=?", (bid,)).fetchone() if s else None
+    if not s or not b or not (BLOBS / bid).exists():
+        raise HTTPException(404, "공유가 끝났거나 없는 파일입니다")
+    from urllib.parse import quote
+    inline = re.match(r"^(application/pdf|image/(png|jpeg|webp|gif))$", b["ctype"] or "") and not req.query_params.get("dl")
+    h = {"Cache-Control": "private, max-age=600", "X-Content-Type-Options": "nosniff"}
+    if not inline:
+        h["Content-Disposition"] = f"attachment; filename=\"download\"; filename*=UTF-8''{quote(s['name'] or 'file')}"
+    return FileResponse(BLOBS / bid, media_type=b["ctype"], headers=h)
 
 # ---------------- LLM proxy ----------------
 def fit_messages(msgs, limit):

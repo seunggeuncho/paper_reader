@@ -13,7 +13,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}. ${String(d.getMo
 const uid8=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const CAT={problem:'문제',method:'방법',result:'결과',novelty:'새로움',limit:'한계'};
 const UCOL={y:'#ffd400',g:'#4cd964',b:'#5ac8fa',p:'#ff6fb5'};
-const TABS=[['sum','요약'],['tr','번역'],['ex','해설'],['gl','용어'],['ref','인용'],['memo','메모'],['qa','질문'],['ppt','PPT·자료']];
+const TABS=[['sum','요약'],['tr','번역'],['ex','해설'],['memo','메모'],['qa','질문'],['ppt','리뷰 자료']];
 const BUILTIN='pbfeb2025';
 let cap={};               // capabilities
 let D=null;               // open document
@@ -77,7 +77,7 @@ const errMsg=e=>e?.code==='rate_limited'?'요청이 많아 잠시 후 다시 시
 
 /* =============== documents =============== */
 let openTab=null, libFilter='all', libQ='';
-let vp=1, cur=1, tab=ls.get('rv:tab','tr'), auto=ls.get('rv:auto',false), revealed={}, hits=[], refOut={}, refFocus=-1, att=null, capOn=false, capTarget=null, busy=false;
+let vp=1, cur=1, tab=(t=>['gl','ref'].includes(t)?'tr':t)(ls.get('rv:tab','tr')), auto=true, revealed={}, hits=[], refOut={}, refFocus=-1, att=null, capOn=false, capTarget=null, busy=false;
 const builtinRec=()=>({kind:'paper',id:BUILTIN,title:'Machine learning-enabled real-time anomaly detection for electron beam powder bed fusion additive manufacturing',authors:'Cannizzaro, Antonioni, Ponzio, Galati, Patti, Di Cataldo',venue:'J. Intelligent Manufacturing 36 (2025)',doi:'10.1007/s10845-024-02359-6',n:15,builtin:true,created:0,opened:0,lastPage:1,visited:[]});
 
 async function openPaper(rec){
@@ -140,7 +140,7 @@ async function showLib(){
    return `<div class="card" data-id="${esc(r.id)}"><div class="ch"><div class="ct"><b>${esc(r.title)}</b><small>${esc([r.authors,r.venue].filter(Boolean).join(' · '))}${r.builtin?' · 예시 논문':''}</small></div>${r.done?'<span class="badge">리뷰 완료</span>':''}</div>
    <div class="cm"><span>${r.n||'?'}쪽 중 ${r.visited?.length||0}쪽 읽음 · ${r.lastPage||1}쪽에서 멈춤</span><span>${when?'마지막 '+new Date(when).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'아직 안 읽음'}</span></div>
    <div class="prog"><i style="width:${pct}%"></i></div>
-   <div class="scs">${chip(st.hl,'하이라이트','memo')}${chip(st.note,'메모','memo')}${chip(st.q,'질문','qa')}${chip(st.tr,'번역','tr')}${chip(st.slides,'PPT 장표','ppt')}${chip(st.files,'리뷰 자료','ppt')}${!(st.hl||st.q||st.tr||st.slides||st.files)?'<span class="note">아직 기록 없음</span>':''}</div>
+   <div class="scs">${chip(st.hl,'하이라이트','memo')}${chip(st.note,'메모','memo')}${chip(st.q,'질문','qa')}${chip(st.tr,'번역','tr')}${chip(st.files,'리뷰 자료','ppt')}${!(st.hl||st.q||st.tr||st.slides||st.files)?'<span class="note">아직 기록 없음</span>':''}</div>
    <div class="acts"><button class="btn" data-open="${esc(r.id)}">이어서 읽기</button><button class="ghost" data-peek="${esc(r.id)}">기록 펼쳐보기</button><button class="ghost" data-done="${esc(r.id)}">${r.done?'읽는 중으로':'리뷰 완료 표시'}</button><button class="ghost" data-mdx="${esc(r.id)}">리뷰 노트 복사</button><button class="ghost" data-delp="${esc(r.id)}">${r.builtin?'목록에서 빼기':'삭제'}</button></div>
    <div class="peek" id="peek-${esc(r.id)}" hidden></div></div>`}).join('')||'<p class="note">해당하는 논문이 없습니다.</p>');
   const q=$('libQ');q.oninput=e=>{libQ=e.target.value;const pos=e.target.selectionStart;draw();const n=$('libQ');n.focus();n.setSelectionRange(pos,pos)};
@@ -158,7 +158,7 @@ async function showLib(){
   const mx=e.target.closest('[data-mdx]');if(mx){const r=find(mx.dataset.mdx);copy(reviewMd(r,await loadRecords(r)),mx);return}
   const d=e.target.closest('[data-delp]');if(d){const r=find(d.dataset.delp);if(d.dataset.sure!=='1'){d.dataset.sure='1';d.textContent='정말 삭제(기록도 모두)';return}await deletePaper(r);showLib()}
  };
- $('libNote').textContent=`논문별로 읽던 쪽·하이라이트·메모·질문·번역·PPT가 보관됩니다. ${cap.db?'계정에 저장되어 다른 기기에서도 그대로 이어집니다.':'지금은 이 브라우저에 저장됩니다.'}`;
+ $('libNote').textContent=`논문별로 읽던 쪽·하이라이트·메모·질문·번역·리뷰 자료가 보관됩니다. ${cap.db?'계정에 저장되어 다른 기기에서도 그대로 이어집니다.':'지금은 이 브라우저에 저장됩니다.'}`;
  installBtn();
 }
 async function loadRecords(r){
@@ -173,7 +173,7 @@ function peekHtml({hls,chat,deck,files=[]}){
  h+=`<h5>하이라이트·메모 ${H.length}</h5>`+(H.length?H.map(u=>`<div class="pi"><button class="pp" data-pgo="${u.p}" data-tab="memo">${u.p}쪽</button><div><q style="border-color:${UCOL[u.c]||UCOL.y}">${esc(u.text)}</q>${u.note?`<div class="pn2">${esc(u.note)}</div>`:''}</div></div>`).join(''):'<p class="note">없음</p>');
  h+=`<h5>질문 ${Q.length}</h5>`+(Q.length?Q.slice().reverse().map(([q,a])=>`<div class="pi"><button class="pp" data-pgo="${q.page||1}" data-tab="qa">${q.page||1}쪽</button><div><div class="qq">${q.cap?'[캡처] ':''}${esc(q.content)}</div>${a?`<details><summary>답변 보기</summary><div class="out">${md(a.content)}</div></details>`:''}</div></div>`).join(''):'<p class="note">없음</p>');
  if(files.length)h+=`<h5>리뷰 자료 ${files.length}</h5>`+files.map(f=>`<div class="pi"><span class="fext">${esc(fExt(f.name))}</span><div>${f.ref?.a?`<a href="/_blob/${esc(f.ref.a)}?dl=1" download="${esc(f.name)}" data-fpeek>${esc(f.name)}</a>`:esc(f.name)} <span class="note">${fSize(f.size)} · ${fDate(f.t)}</span></div></div>`).join('');
- if(deck?.slides?.length)h+=`<h5>PPT 장표 ${deck.slides.length}</h5><ol class="pl">${deck.slides.map(s=>`<li>${esc(s.title||(s.kind==='title'?'표지':'(제목 없음)'))}</li>`).join('')}</ol><button class="ghost" data-ot2 data-pgo="1" data-tab="ppt">PPT 이어서 만들기</button>`;
+
  return h;
 }
 function reviewMd(r,{hls,chat,deck}){
@@ -184,12 +184,12 @@ function reviewMd(r,{hls,chat,deck}){
 }
 function welcome(){
  D=null;$('app').classList.add('empty');$('dTitle').textContent='논문을 추가해 주세요';$('progTxt').textContent='';$('progBar').style.width='0';$('dMeta').textContent='';
- $('pages').innerHTML=`<div class="welcome"><h2>FDAE 논문 리더</h2><p>PDF를 올리면 원문 옆에서 번역·해설을 보고, 궁금한 곳을 드래그하거나 캡처해서 AI에게 묻고, 하이라이트·메모를 남기고, 팀 템플릿으로 리뷰 PPT까지 만들 수 있습니다. 기록은 내 계정에 논문별로 보관됩니다.</p>
+ $('pages').innerHTML=`<div class="welcome"><h2>FDAE 논문 리더</h2><p>PDF를 올리면 원문 옆에서 번역·해설을 보고, 궁금한 곳을 드래그하거나 캡처해서 AI에게 묻고, 하이라이트·메모를 남기고, 논문별로 리뷰 PPT·PDF를 보관할 수 있습니다. 기록은 내 계정에 논문별로 보관됩니다.</p>
  <button class="btn" id="wAdd">PDF 추가하기</button><p class="note">또는 이 화면에 PDF 파일을 끌어다 놓으세요 · 최대 32 MB</p>
  <div class="chips"><button class="ghost" id="wDemo">예시 논문 열어 보기(샘플)</button><button class="ghost" id="wTour">기능 설명 보기</button></div></div>`;
  $('wAdd').onclick=()=>$('file').click();$('wDemo').onclick=()=>openPaper({...ls.get('rv:bi',builtinRec()),explicit:true});$('wTour').onclick=()=>startTour();
  $('pn').innerHTML='시작하기<small></small>';$('tabs').style.visibility='hidden';
- $('body').innerHTML=`<h4>이렇게 쓰세요</h4><div class="row"><b>1. 올리기</b><span>위쪽 'PDF 추가'로 논문을 올리면 요약·핵심 문장·용어·참고문헌이 자동으로 분석됩니다.</span></div><div class="row"><b>2. 읽기</b><span>오른쪽 번역·해설 탭에서 쪽마다 한국어 번역과 설명을 펼쳐 봅니다.</span></div><div class="row"><b>3. 묻기</b><span>원문을 드래그하면 설명·번역·메모 메뉴가, ✂ 캡처로 그림을 잘라 질문할 수 있습니다.</span></div><div class="row"><b>4. 리뷰</b><span>PPT 탭에서 장표 구성을 추천받아 팀 템플릿 .pptx로 내보냅니다.</span></div><div class="row"><b>5. 보관</b><span>'내 논문'에서 논문별 메모·질문 기록을 다시 봅니다.</span></div>`;
+ $('body').innerHTML=`<h4>이렇게 쓰세요</h4><div class="row"><b>1. 올리기</b><span>위쪽 'PDF 추가'로 논문을 올리면 요약·핵심 문장이 자동으로 분석되고 전체 번역이 만들어집니다.</span></div><div class="row"><b>2. 읽기</b><span>오른쪽 번역·해설 탭에서 쪽마다 한국어 번역과 설명을 펼쳐 봅니다.</span></div><div class="row"><b>3. 묻기</b><span>원문을 드래그하면 설명·번역·메모 메뉴가, ✂ 캡처로 그림을 잘라 질문할 수 있습니다.</span></div><div class="row"><b>4. 보관</b><span>'리뷰 자료' 탭에 이 논문 리뷰용 PPT·PDF를 올려 두고, 팀에 공유합니다.</span></div><div class="row"><b>5. 다시 보기</b><span>'내 논문'에서 논문별 메모·질문 기록을 다시 봅니다.</span></div>`;
  $('ask').classList.remove('show');
 }
 async function deletePaper(r){
@@ -226,6 +226,42 @@ async function installBtn(){
 
 /* =============== AI 분석(업로드 논문) =============== */
 let analyzing=false;
+// 요약은 JSON 대신 [항목] 형식의 글로 받아서 따옴표·괄호 때문에 깨지지 않게 함
+const SUM_KEYS=[['제목','title'],['저자','authors'],['학술지','venue'],['연도','year'],['DOI','doi'],['요약','tldr'],['수치','nums'],['문제','문제'],['데이터','데이터'],['방법','방법'],['결과','결과'],['새로움','새로움'],['한계','한계']];
+function parseSummary(t){
+ t=String(t||'').replace(/\*\*/g,'');const out={},rows=[];
+ const re=/^\s*[\[【]\s*([^\]】]{1,10})\s*[\]】]\s*:?\s*/gm;const marks=[];let m;
+ while((m=re.exec(t)))marks.push({k:m[1].trim(),s:m.index,e:re.lastIndex});
+ marks.forEach((mk,i)=>{const v=t.slice(mk.e,i+1<marks.length?marks[i+1].s:t.length).trim();const key=SUM_KEYS.find(x=>x[0]===mk.k||x[0].toLowerCase()===mk.k.toLowerCase());if(!key||!v)return;
+  if(key[1]==='nums')out.nums=v.split(/\s*(?:\||\n|;)\s*/).map(x=>x.replace(/^[-•·\s]+/,'')).filter(Boolean).map(x=>{const p=x.split(/\s*[:：]\s*/);return p.length>1?[p[0],p.slice(1).join(': ')]:[x,'']}).slice(0,8);
+  else if(['문제','데이터','방법','결과','새로움','한계'].includes(key[1]))rows.push([key[1],v]);
+  else out[key[1]]=v.replace(/^(없음|N\/A|-)$/i,'')});
+ if(rows.length)out.rows=rows;return out}
+async function askSummary(doc){
+ const q=paperBlock()+`이 논문을 아래 형식 그대로 한국어로 정리하라. 각 줄은 [항목]으로 시작하고, JSON이나 코드블록은 쓰지 마라.
+[제목] 논문 원제목(영문 그대로)
+[저자] 저자 이름, 쉼표로 구분(4명 넘으면 et al.)
+[학술지] 학술지·학회 이름과 연도
+[연도] 연도
+[DOI] DOI (없으면 없음)
+[요약] 핵심 요약 2~3문장, 수치 포함
+[수치] 지표: 값 | 지표: 값 | ... (핵심 수치 4~6개)
+[문제] 1~3문장
+[데이터] 1~3문장
+[방법] 1~3문장
+[결과] 1~3문장
+[새로움] 1~3문장
+[한계] 1~3문장, 저자가 말하지 않은 비판도 포함`;
+ let last='';
+ for(let k=0;k<2;k++){
+  const r=await cap.sample(q,{cache:false});last=r?.text||'';const a=parseSummary(last);
+  if(a.tldr)return a;
+ }
+ // 마지막 수단: 예전 JSON 방식
+ const j=await askJ(paperBlock()+`다음 JSON만 출력하라: {"title":"","authors":"","venue":"","year":"","doi":"","tldr":"한국어 2~3문장 요약","nums":[["지표","값"]],"rows":[["문제",""],["데이터",""],["방법",""],["결과",""],["새로움",""],["한계",""]]} (문장 안의 큰따옴표는 작은따옴표로)`).catch(()=>null);
+ if(j?.tldr)return j;
+ throw new Error('AI가 요약 형식에 맞지 않는 답을 했습니다'+(last?` (받은 답 앞부분: ${last.slice(0,60).replace(/\s+/g,' ')}…)`:''));
+}
 async function analyze(force){
  if(!D||D.rec.builtin||analyzing)return;if(!cap.sample){setTimeout(()=>analyze(force),1500);return}
  analyzing=true;anStep='요약';if(tab==='sum')render();
@@ -234,7 +270,8 @@ async function analyze(force){
  const save=async()=>{if(D!==doc)return;D.ai={...ai};await KV.set(doc.id,'ai','main',D.ai);setHeader();paintAll();if(tab==='sum'||tab==='gl'||tab==='ref')render()};
  try{
   // ① 요약 먼저 (이 호출이 논문을 캐시에 올림)
-  const a=await ask(`다음 JSON만 출력하라:
+  const a=await askSummary(doc);
+  if(false)await ask(`다음 JSON만 출력하라:
 {"title":"논문 원제목","authors":"저자(쉼표 구분, 4명 넘으면 'et al.')","venue":"학술지/학회와 연도","year":"연도","doi":"있으면",
 "tldr":"한국어 2~3문장 핵심 요약(수치 포함)","nums":[["지표 이름","값"]] (핵심 수치 4~6개),
 "rows":[["문제",".."],["데이터",".."],["방법",".."],["결과",".."],["새로움",".."],["한계",".."]] (각 1~3문장, 한계에는 저자가 말하지 않은 비판도 포함)}`);
@@ -243,12 +280,12 @@ async function analyze(force){
   if(a.title&&a.title.length>8)doc.rec.title=a.title;Object.assign(doc.rec,{authors:a.authors||'',venue:a.venue||'',doi:a.doi||''});KV.saveRec(doc.rec);
   await save();
   // ② 나머지는 동시에 (캐시를 써서 빠름)
-  anStep='핵심 문장·용어·참고문헌';if(tab==='sum')render();
+  anStep='핵심 문장·목차';if(tab==='sum')render();
   const ri=doc.fullText.search(/\n\s*(References|REFERENCES|Bibliography|참고\s*문헌)\s*\n/);
   const jobs=[
    ask(`다음 JSON만 출력하라: {"highlights":[{"p":쪽번호,"c":"problem|method|result|novelty|limit","q":"원문 문장을 추출본 그대로 복사(40~200자, 문장 안의 큰따옴표는 작은따옴표로 바꿔 쓸 것)","n":"한국어 한 줄 메모"}]} — 10~16개, 쪽을 고르게.`).then(v=>{if(v?.highlights){ai.highlights=v.highlights;return save()}fails++}),
-   ask(`다음 JSON만 출력하라: {"glossary":[["용어","한국어 설명 1~2문장"]],"outline":[["절 제목",쪽]],"figs":[["그림·표 번호와 짧은 한국어 설명",쪽]]} — glossary는 분야 전문 용어 15~22개.`).then(v=>{if(v?.glossary){Object.assign(ai,{glossary:v.glossary,outline:v.outline||[],figs:v.figs||[]});return save()}fails++}),
-   ri>0?askJ(`아래 참고문헌 목록을 항목별로 나눠 원문 그대로 배열로 반환하라(줄바꿈·하이픈 깨짐만 고침, 최대 120개). JSON만: {"refs":["..."]}\n\n${doc.fullText.slice(ri,ri+40000)}`).then(v=>{if(v?.refs){ai.refs=v.refs;return save()}}):Promise.resolve()
+   ask(`다음 JSON만 출력하라: {"outline":[["절 제목",쪽]],"figs":[["그림·표 번호와 짧은 한국어 설명",쪽]]}`).then(v=>{if(v?.outline||v?.figs){Object.assign(ai,{outline:v.outline||[],figs:v.figs||[]});return save()}fails++}),
+   false&&ri>0?askJ(`아래 참고문헌 목록을 항목별로 나눠 원문 그대로 배열로 반환하라(줄바꿈·하이픈 깨짐만 고침, 최대 120개). JSON만: {"refs":["..."]}\n\n${doc.fullText.slice(ri,ri+40000)}`).then(v=>{if(v?.refs){ai.refs=v.refs;return save()}}):Promise.resolve()
   ];
   const res=await Promise.allSettled(jobs);fails+=res.filter(x=>x.status==='rejected').length;
   if(fails)toast(`분석 일부(${fails}개)를 받지 못했습니다. 요약 탭의 '분석 다시 하기'로 다시 시도할 수 있습니다.`,5000);
@@ -320,7 +357,7 @@ const paintAll=()=>{if(D)for(let p=1;p<=D.n;p++)paintHl(p)};
 
 /* =============== right panel =============== */
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-t="${k}">${l}</button>`).join('');
-$('autoShow').checked=auto;
+
 function render(){
  if(!D)return;const tr=D.tr[cur];
  $('pn').innerHTML=`${cur} / ${D.n}<small>${esc(tr?.title||'')}</small>`;
@@ -376,7 +413,7 @@ function rPage(){
   $('mk')&&($('mk').onclick=()=>translate(cur).catch(()=>{}));wireBulk();
   if(auto&&!isLoading(cur))translate(cur).catch(()=>{});return;
  }
- if(!auto&&!revealed[key]){
+ if(false){
   b.innerHTML=`<div class="gate"><span>${cur}쪽 ${tab==='tr'?'한국어 번역':'해설'}이 접혀 있습니다.</span><button class="btn" id="reveal">${tab==='tr'?'번역 보기':'해설 보기'}</button></div>`+
    (D.rec.builtin?'':`<div class="note" style="margin-top:8px">${bulkRun&&bulkDoc===D?`<span class="spin"></span>나머지 쪽 미리 만드는 중 (${trDone(D)}/${D.n}쪽 완료)`:`${trDone(D)}/${D.n}쪽 번역·해설 준비됨`}</div>`);
   $('reveal').onclick=()=>{revealed[key]=1;render()};return;
@@ -427,7 +464,7 @@ function rMemo(){
  const b=$('body'),H=D.hls.slice().sort((a,b)=>a.p-b.p||a.y-b.y);
  b.innerHTML=`<div class="chips"><button class="ghost" id="cpMemo">메모 전체 복사(Markdown)</button><button class="ghost" id="cpAll">메모+질문 기록 복사</button></div>
  <p class="note">원문을 드래그한 뒤 색을 고르면 하이라이트, '메모'를 누르면 메모가 붙습니다. ${cap.db?'계정에 저장됩니다.':'이 브라우저에 저장됩니다.'}</p>`+
- (H.length?H.map(u=>`<div class="hli"><q style="border-color:${UCOL[u.c]}">${esc(u.text)}</q><textarea data-note="${u.id}" placeholder="메모 쓰기">${esc(u.note||'')}</textarea><div class="acts"><button class="ghost" data-go="${u.p}">${u.p}쪽</button><button class="ghost" data-askhl="${u.id}">이 부분 질문</button><button class="ghost" data-toppt="${u.id}">PPT에 추가</button><button class="ghost" data-del="${u.id}">삭제</button></div></div>`).join(''):'<p>아직 하이라이트가 없습니다.</p>');
+ (H.length?H.map(u=>`<div class="hli"><q style="border-color:${UCOL[u.c]}">${esc(u.text)}</q><textarea data-note="${u.id}" placeholder="메모 쓰기">${esc(u.note||'')}</textarea><div class="acts"><button class="ghost" data-go="${u.p}">${u.p}쪽</button><button class="ghost" data-askhl="${u.id}">이 부분 질문</button><button class="ghost" data-del="${u.id}">삭제</button></div></div>`).join(''):'<p>아직 하이라이트가 없습니다.</p>');
  const mdText=withChat=>`# ${D.rec.title} — 메모\n\n`+H.map(u=>`- (${u.p}쪽) > ${u.text}${u.note?`\n  - ${u.note}`:''}`).join('\n')+(withChat?'\n\n## 질문 기록\n\n'+D.chat.map(m=>m.role==='user'?`**Q (${m.page}쪽):** ${m.content}`:m.content).join('\n\n'):'');
  $('cpMemo').onclick=e=>copy(mdText(false),e.target);$('cpAll').onclick=e=>copy(mdText(true),e.target);
 }
@@ -489,8 +526,8 @@ function onSel(){
  const R=D.ai?.refs||[],seen=new Set();
  const refs=R.map((r,i)=>[r.split(',')[0].split(' (')[0].trim(),i]).filter(([n])=>n.length>2&&text.includes(n)&&!seen.has(n)&&seen.add(n)).slice(0,2);
  const pop=$('pop');
- pop.innerHTML=`<button data-a="exp">설명</button>${selCtx.orig?'<button data-a="tr">번역</button>':''}<button data-a="ask">질문에 넣기</button><button data-a="ppt">PPT에</button>`+
-  refs.map(([n,i])=>`<button data-a="ref" data-i="${i}">인용: ${esc(n)}</button>`).join('')+
+ pop.innerHTML=`<button data-a="exp">설명</button>${selCtx.orig?'<button data-a="tr">번역</button>':''}<button data-a="ask">질문에 넣기</button>`+
+  
   (selCtx.orig?`<button data-a="memo">메모</button>`+Object.entries(UCOL).map(([k,v])=>`<button class="sw" data-a="hl" data-c="${k}" style="background:${v}" aria-label="하이라이트"></button>`).join(''):'');
  pop.classList.add('show');
  const pw=pop.offsetWidth;let x=Math.min(innerWidth-pw-8,Math.max(8,rb.left+rb.width/2-pw/2)),y=rb.bottom+8;if(y+60>innerHeight)y=rb.top-pop.offsetHeight-8;
@@ -637,6 +674,7 @@ async function rPpt(){
  const dk=deck(),b=$('body');
  for(const s of dk.slides)if(s.img&&!imgCache[refKey(s.img.ref)])await imgOf(s);
  if(tab!=='ppt')return;
+ b.innerHTML=filesHtml();wireFiles();return;
  b.innerHTML=filesHtml()+`<h4>논문 리뷰 PPT</h4>
  <p class="note">팀 논문 리뷰 템플릿(KETI 표지·남색 제목 바·❖/•/▪ 글머리) 그대로 .pptx를 만듭니다. 장표마다 그림은 캡처로 넣고, 발표 스크립트는 슬라이드 노트로 들어갑니다.</p>
  <div class="dmeta"><input id="pres" placeholder="발표자" value="${esc(dk.meta.presenter)}"><input id="pdate" placeholder="날짜" value="${esc(dk.meta.date)}"></div>
@@ -656,18 +694,44 @@ async function rPpt(){
 const fExt=n=>(String(n).match(/\.([a-z0-9]{1,5})$/i)?.[1]||'파일').toUpperCase();
 const fSize=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 const fDate=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+// 팀 공유: 서버 버전에서만 (/api/shared)
+const TEAM={on:!!window.__PR_SERVER__};const shareDef=()=>ls.get('rv:shareDef',true);
+const paperName=()=>D?(D.ai?.title||D.rec.title||''):'';
+async function setShare(it,on){if(!it.ref?.a)return;
+ const r=await fetch(on?'/api/share':'/api/share/'+it.ref.a,on?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blob_id:it.ref.a,paper:it.paper||paperName(),name:it.name})}:{method:'DELETE'});
+ if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||('HTTP '+r.status));it.shared=on}
+async function loadTeamHere(){const box=$('teamHere');if(!box||!D)return;const doc=D;
+ try{const L=await (await fetch('/api/shared?paper='+encodeURIComponent(paperName()))).json();if(D!==doc||!$('teamHere'))return;
+  const others=L.filter(x=>!x.mine);
+  box.innerHTML=others.length?`<h5 style="margin:12px 0 6px">이 논문에 대한 팀원 자료 ${others.length}개</h5><div class="flist">${others.map(teamItem).join('')}</div>`:'<p class="note" style="margin-top:8px">이 논문에 팀원이 공유한 자료는 아직 없습니다. 위쪽 \'팀 자료\' 버튼에서 다른 논문의 자료도 볼 수 있습니다.</p>'}
+ catch(e){box.innerHTML=''}}
+function teamItem(x){return `<div class="fitem"><span class="fext e-${esc(fExt(x.name).toLowerCase())}">${esc(fExt(x.name))}</span><div class="fmain"><div class="fname" title="${esc(x.name)}">${esc(x.name)}</div><div class="note">${esc(x.who)}${x.mine?' (나)':''} · ${fSize(x.size)} · ${fDate(x.t)}</div></div>${/pdf|png|jpe?g/i.test(fExt(x.name))?`<a class="ghost" href="/_shared/${esc(x.id)}" target="_blank" rel="noopener">열기</a>`:''}<a class="ghost" href="/_shared/${esc(x.id)}?dl=1" download="${esc(x.name)}">내려받기</a></div>`}
+async function openTeam(){
+ const ov=$('teamOv');ov.hidden=false;const L0=$('teamList');L0.innerHTML='<p class="note"><span class="spin"></span>불러오는 중…</p>';
+ try{const L=await (await fetch('/api/shared')).json();
+  if(!L.length){L0.innerHTML='<p class="note">아직 팀에 공유된 자료가 없습니다. 각 논문의 \'리뷰 자료\' 탭 보관함에서 \'팀 공유\'를 누르면 여기에 올라옵니다.</p>';return}
+  const g={};for(const x of L){(g[x.paper||'(논문 정보 없음)']=g[x.paper||'(논문 정보 없음)']||[]).push(x)}
+  const draw=q=>{q=(q||'').toLowerCase();const keys=Object.keys(g).filter(k=>!q||k.toLowerCase().includes(q)||g[k].some(x=>(x.name+x.who).toLowerCase().includes(q)));
+   L0.innerHTML=keys.length?keys.map(k=>`<div class="tmgrp"><div class="tmpaper">${esc(k)} <span class="note">${g[k].length}개</span></div><div class="flist">${g[k].map(teamItem).join('')}</div></div>`).join(''):'<p class="note">찾는 자료가 없습니다</p>'};
+  draw('');$('teamQ').oninput=e=>draw(e.target.value)}
+ catch(e){L0.innerHTML='<p class="note">불러오지 못했습니다: '+esc(e.message||e)+'</p>'}}
+if(TEAM.on){$('teamBtn').hidden=false;$('teamBtn').onclick=openTeam;$('teamX').onclick=()=>{$('teamOv').hidden=true};$('teamOv').addEventListener('click',e=>{if(e.target.id==='teamOv')$('teamOv').hidden=true});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('teamOv').hidden){$('teamOv').hidden=true;e.stopImmediatePropagation()}},true)}
 const F_ACCEPT='.pdf,.pptx,.ppt,.docx,.doc,.xlsx,.xls,.hwp,.hwpx,.txt,.md,.csv,.zip,.png,.jpg,.jpeg';
 function filesHtml(){const F=D.files||[];
  return `<div class="fbox" id="fbox"><div class="fhead"><h4 style="margin:0">리뷰 자료 보관함 <span class="note">${F.length}개</span></h4><button class="ghost" id="fAdd">+ 파일 올리기</button><input type="file" id="fIn" multiple accept="${F_ACCEPT}" hidden></div>
- <p class="note" style="margin:4px 0 8px">이 논문 리뷰용으로 만든 PPT·PDF·문서를 올려 두면 논문별로 보관됩니다. 여기로 끌어다 놓아도 됩니다. 아래에서 내보낸 PPTX도 자동으로 보관됩니다.</p>
- ${F.length?`<div class="flist">${F.map(f=>`<div class="fitem"><span class="fext e-${esc(fExt(f.name).toLowerCase())}">${esc(fExt(f.name))}</span><div class="fmain"><div class="fname" title="${esc(f.name)}">${esc(f.name)}</div><div class="note">${fSize(f.size)} · ${fDate(f.t)}${f.src==='export'?' · 앱에서 내보냄':''}</div></div>${/pdf|png|jpe?g/i.test(fExt(f.name))&&f.ref?.a?`<button class="ghost" data-fopen="${esc(f.id)}">열기</button>`:''}<button class="ghost" data-fdl="${esc(f.id)}">내려받기</button><button class="ghost" data-fdel="${esc(f.id)}" title="삭제">✕</button></div>`).join('')}</div>`:''}
+ <p class="note" style="margin:4px 0 8px">이 논문 리뷰용으로 만든 PPT·PDF·문서를 올려 두면 논문별로 보관됩니다. 여기로 끌어다 놓아도 됩니다.</p>
+ ${F.length?`<div class="flist">${F.map(f=>`<div class="fitem"><span class="fext e-${esc(fExt(f.name).toLowerCase())}">${esc(fExt(f.name))}</span><div class="fmain"><div class="fname" title="${esc(f.name)}">${esc(f.name)}</div><div class="note">${fSize(f.size)} · ${fDate(f.t)}${f.src==='export'?' · 앱에서 내보냄':''}</div></div>${/pdf|png|jpe?g/i.test(fExt(f.name))&&f.ref?.a?`<button class="ghost" data-fopen="${esc(f.id)}">열기</button>`:''}<button class="ghost" data-fdl="${esc(f.id)}">내려받기</button>${f.ref?.a&&TEAM.on?`<button class="ghost fsh ${f.shared?'on':''}" data-fsh="${esc(f.id)}" title="${f.shared?'팀원이 볼 수 있습니다. 누르면 공유를 끕니다':'누르면 팀원도 볼 수 있게 공유합니다'}">${f.shared?'팀 공유 중':'팀 공유'}</button>`:''}<button class="ghost" data-fdel="${esc(f.id)}" title="삭제">✕</button></div>`).join('')}</div>`:''}
+ ${TEAM.on?`<label class="note" style="display:inline-flex;gap:5px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="fShareDef" ${shareDef()?'checked':''}>새로 올리거나 내보내는 파일은 팀에 공유</label>
+ <div id="teamHere" class="tmhere"></div>`:''}
  <div class="fup" id="fUp" hidden></div></div>`}
 async function addFiles(list,src='upload'){
  const doc=D;if(!doc||!list?.length)return;const up=$('fUp');
  for(const f of list){
   if(f.size>64*1048576){toast(`${f.name}: 64 MB 이하만 올릴 수 있습니다`,4000);continue}
   if(up){up.hidden=false;up.innerHTML=`<span class="spin"></span>${esc(f.name)} 올리는 중…`}
-  try{const ref=await BLOB.put(f);const it={id:'f'+uid8(),name:f.name||'파일',size:f.size,type:f.type||'',ref,t:Date.now(),src,pid:doc.id};
+  try{const ref=await BLOB.put(f);const it={id:'f'+uid8(),name:f.name||'파일',size:f.size,type:f.type||'',ref,t:Date.now(),src,pid:doc.id,paper:doc.ai?.title||doc.rec.title||''};
+   if(TEAM.on&&shareDef()&&ref?.a)try{await setShare(it,true)}catch(e){toast('팀 공유 실패: '+e.message,4000)}
    doc.files=[it,...(doc.files||[])];await KV.set(doc.id,'file',it.id,it);if(D===doc)stats()}
   catch(e){toast(`${f.name} 올리기 실패: ${errMsg(e)}`,5000)}
  }
@@ -685,11 +749,13 @@ function wireFiles(){const box=$('fbox');if(!box)return;
  box.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();box.classList.add('over')});
  box.addEventListener('dragleave',()=>box.classList.remove('over'));
  box.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();box.classList.remove('over');addFiles([...e.dataTransfer.files])});
- box.onclick=async e=>{const t=e.target.closest('[data-fdl],[data-fdel],[data-fopen]');if(!t)return;
-  const id=t.dataset.fdl||t.dataset.fdel||t.dataset.fopen,it=(D.files||[]).find(f=>f.id===id);if(!it)return;
+ $('fShareDef')&&($('fShareDef').onchange=e=>ls.set('rv:shareDef',e.target.checked));loadTeamHere();
+ box.onclick=async e=>{const t=e.target.closest('[data-fdl],[data-fdel],[data-fopen],[data-fsh]');if(!t)return;
+  const id=t.dataset.fdl||t.dataset.fdel||t.dataset.fopen||t.dataset.fsh,it=(D.files||[]).find(f=>f.id===id);if(!it)return;
+  if(t.dataset.fsh){t.disabled=true;try{await setShare(it,!it.shared);await KV.set(D.id,'file',it.id,it);toast(it.shared?'팀원도 볼 수 있게 공유했습니다':'공유를 껐습니다',2000)}catch(err){toast('공유 변경 실패: '+err.message,4000)}rPpt();return}
   if(t.dataset.fopen){window.open('/_blob/'+it.ref.a,'_blank','noopener');return}
   if(t.dataset.fdl){downloadFile(it);return}
-  if(!confirm(`'${it.name}'을 보관함에서 지울까요? 되돌릴 수 없습니다.`))return;
+  if(!confirm(`'${it.name}'을 보관함에서 지울까요?${it.shared?' 팀 공유도 함께 꺼집니다.':''} 되돌릴 수 없습니다.`))return;
   D.files=D.files.filter(f=>f.id!==id);await KV.del(D.id,'file',id);BLOB.del(it.ref);stats();rPpt()}}
 function slideCard(s,i){
  const dk=deck();
@@ -814,7 +880,7 @@ $('body').addEventListener('click',e=>{const a=e.target.closest('.figref');if(!a
  if(p!==cur)toast(`${p}쪽의 ${a.textContent}을 왼쪽에 띄웠습니다`,1800)});
 $('jump').onchange=e=>{if(e.target.value)go(+e.target.value,true);e.target.value=''};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;ls.set('rv:tab',tab);if(D){D.rec.tab=tab;clearTimeout(saveT);saveT=setTimeout(()=>KV.saveRec(D.rec),1500)}render()}};
-$('autoShow').onchange=e=>{auto=e.target.checked;ls.set('rv:auto',auto);render()};
+
 if(!ls.get('rv:autohl',true)){$('app').classList.add('noauto');$('autoHl').setAttribute('aria-pressed','false')}
 $('autoHl').onclick=e=>{const on=$('app').classList.toggle('noauto');e.currentTarget.setAttribute('aria-pressed',!on);ls.set('rv:autohl',!on)};
 $('body').addEventListener('click',e=>{
@@ -843,11 +909,15 @@ function setPH(){const L=$('left'),t=document.querySelector('.top');const avail=
 let fit=ls.get('rv:fit',true);const applyFit=()=>{$('left').classList.toggle('fit',fit);$('fitBtn').setAttribute('aria-pressed',fit);$('fitBtn').textContent=fit?'쪽 맞춤':'폭 맞춤'};applyFit();setPH();
 /* 페이지 맞춤 스크롤: 조금만 굴려도 다음/이전 쪽 전체가 딱 맞게 보이도록 */
 (()=>{const L=$('left');let base=null,busyS=false,down=false,t=null;
- const tops=()=>[...L.querySelectorAll('.pg')].map(g=>g.offsetTop-(parseFloat(getComputedStyle(g).scrollMarginTop)||0));
- const go2=y=>{busyS=true;base=y;L.scrollTo({top:y,behavior:'smooth'});setTimeout(()=>{busyS=false},450)};
+ // 넓은 화면은 왼쪽 패널이, 좁은 화면(900px 이하, 화면 배율이 크면 노트북도 해당)은 창 전체가 스크롤됨
+ const wide=()=>getComputedStyle(L).overflowY==='auto'||getComputedStyle(L).overflowY==='scroll';
+ const SC=()=>wide()?L:(document.scrollingElement||document.documentElement);
+ const vTop=()=>wide()?L.getBoundingClientRect().top:0;
+ const tops=()=>{const sc=SC(),base0=sc.scrollTop-vTop();return [...L.querySelectorAll('.pg')].map(g=>g.getBoundingClientRect().top+base0-(parseFloat(getComputedStyle(g).scrollMarginTop)||0))};
+ const go2=y=>{busyS=true;base=y;(wide()?L:window).scrollTo({top:y,behavior:'smooth'});setTimeout(()=>{busyS=false},450)};
  const settle=()=>{if(busyS||down||capOn||!D||!ls.get('rv:snap',true))return;
-  const y=L.scrollTop,vh=L.clientHeight,T=tops();if(!T.length)return;
-  if(L.scrollHeight-vh-y<2&&!fit)return; // 맨 아래
+  const sc=SC(),y=sc.scrollTop,vh=wide()?L.clientHeight:innerHeight,T=tops();if(!T.length)return;
+  if(sc.scrollHeight-vh-y<2&&!fit)return; // 맨 아래
   const near=T.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
   let fresh=false;if(base==null){base=near;fresh=true}
   const d=y-base;
@@ -862,9 +932,10 @@ let fit=ls.get('rv:fit',true);const applyFit=()=>{$('left').classList.toggle('fi
    if(b!=null&&Math.abs(b-y)>1)go2(b);else base=y;
   }};
  L.addEventListener('pointerdown',()=>{down=true},true);addEventListener('pointerup',()=>{if(down){down=false;clearTimeout(t);t=setTimeout(settle,150)}},true);
- const kick=()=>{clearTimeout(t);t=setTimeout(settle,'onscrollend' in L?60:180)};
- if('onscrollend' in L)L.addEventListener('scrollend',kick);else L.addEventListener('scroll',kick,{passive:true});
- window.snapReset=()=>{base=null;setTimeout(()=>{if(base==null&&!busyS){const T=tops(),y=L.scrollTop;if(T.length)base=Math.max(0,T.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a))}},700)};
+ const SE='onscrollend' in window;
+ const kick=()=>{clearTimeout(t);t=setTimeout(settle,SE?60:180)};
+ for(const el of [L,window]){if(SE)el.addEventListener('scrollend',kick);else el.addEventListener('scroll',kick,{passive:true})}
+ window.snapReset=()=>{base=null;setTimeout(()=>{if(base==null&&!busyS){const T=tops(),y=SC().scrollTop;if(T.length)base=Math.max(0,T.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a))}},700)};
 })();
 $('fitBtn').onclick=()=>{fit=!fit;ls.set('rv:fit',fit);applyFit();if(D?.pdf)setTimeout(()=>document.querySelectorAll('.pg').forEach(g=>{const r=g.getBoundingClientRect();if(r.bottom>-300&&r.top<innerHeight+300)renderPage(+g.dataset.p)}),50);const keep=vp;requestAnimationFrame(()=>{window.snapReset&&snapReset();$('pg'+keep)?.scrollIntoView({block:'start'})})};
 addEventListener('resize',setPH);
@@ -874,8 +945,8 @@ new ResizeObserver(setPH).observe(document.querySelector('.top'));
 function toastTour(){const t=$('toast');t.innerHTML='처음이신가요? <button class="ghost" id="tt" style="color:#fff;border-color:#fff6;margin-left:8px;min-height:32px">기능 설명 보기</button>';t.classList.add('show');$('tt').onclick=()=>{t.classList.remove('show');startTour()};clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),9000)}
 /* =============== guided tour =============== */
 const TOUR=[
- {sel:'.brand',t:'FDAE 논문 리더',d:'논문을 읽고, 번역·해설을 보고, 질문하고, 리뷰 PPT까지 한곳에서 하는 앱입니다. 화살표 키나 아래 버튼으로 넘겨 보세요.'},
- {sel:'#addBtn',t:'PDF 추가',d:'여기서 논문 PDF를 올립니다(최대 32 MB). 화면에 파일을 끌어다 놓아도 됩니다. 올리면 요약·핵심 문장·용어·참고문헌을 자동으로 분석합니다.'},
+ {sel:'.brand',t:'FDAE 논문 리더',d:'논문을 읽고, 번역·해설을 보고, 질문하고, 리뷰 자료 보관까지 한곳에서 하는 앱입니다. 화살표 키나 아래 버튼으로 넘겨 보세요.'},
+ {sel:'#addBtn',t:'PDF 추가',d:'여기서 논문 PDF를 올립니다(최대 32 MB). 화면에 파일을 끌어다 놓아도 됩니다. 올리면 요약·핵심 문장을 분석하고 모든 쪽을 미리 번역합니다.'},
  {sel:'#libBtn',t:'내 논문 · 리뷰 보관함',d:'올린 논문이 모두 모여 있습니다. 읽은 쪽, 하이라이트·메모·질문 개수를 보고, 논문을 열지 않고도 기록을 펼쳐 보거나 리뷰 노트를 복사할 수 있습니다.'},
  {sel:'.paper',t:'지금 읽는 논문',d:'제목과 읽은 쪽 수입니다. 제목에 마우스를 올리면 저자·학술지·DOI가 보이고, 아래 막대가 읽은 비율입니다.'},
  {sel:'#jump',t:'목차 · 그림 · 표로 이동',d:'절 제목이나 그림·표를 고르면 그 쪽으로 바로 갑니다.'},
@@ -884,19 +955,17 @@ const TOUR=[
  {sel:'#zoomBtn',t:'확대',d:'누른 뒤 그림·표 영역을 드래그하면 그 부분만 고해상도로 크게 띄웁니다. 휠로 더 확대하고 드래그로 옮기며, 바로 질문에 넣거나 이미지로 저장할 수 있습니다.'},
  {sel:'#capBtn',t:'캡처',d:'누른 뒤 원문에서 그림·표·수식 영역을 드래그하면 잘라서 질문창에 붙입니다. Claude가 그 이미지를 직접 보고 설명합니다.'},
  {sel:'#autoHl',t:'★ 핵심 문장',d:'문제·방법·결과·새로움·한계 문장을 색으로 표시합니다. 왼쪽 가장자리 색 막대에 마우스를 올리면 한 줄 메모가 보입니다. 다시 누르면 숨깁니다.'},
- {sel:'.pg.on',t:'원문 · 드래그 메뉴',d:'원문 글자를 드래그하면 메뉴가 뜹니다: 설명, 번역, 질문에 넣기, PPT에 넣기, 메모, 색 하이라이트. 인용된 저자 이름을 드래그하면 그 참고문헌으로 갑니다.',pad:4},
+ {sel:'.pg.on',t:'원문 · 드래그 메뉴',d:'원문 글자를 드래그하면 메뉴가 뜹니다: 설명, 번역, 질문에 넣기, 메모, 색 하이라이트.',pad:4},
  {sel:'.bar',t:'쪽 이동',d:'지금 보는 쪽과 제목입니다. ‹ › 버튼이나 키보드 ← →로 넘깁니다. 오른쪽 패널은 왼쪽에서 보는 쪽을 따라 바뀝니다.'},
  {sel:'#tabs [data-t=sum]',tab:'sum',t:'요약',d:'한눈에 보는 요약, 핵심 수치, 문제·방법·결과·한계, 핵심 문장 목록, 관련·후속 연구 찾기, BibTeX·APA 복사가 있습니다.'},
- {sel:'#tabs [data-t=tr]',tab:'tr',t:'번역',d:'쪽마다 한국어 번역입니다. 처음엔 접혀 있으니 버튼을 눌러 펼치세요. 위쪽 \'항상 펼치기\'를 켜면 매번 자동으로 펼쳐집니다.'},
+ {sel:'#tabs [data-t=tr]',tab:'tr',t:'번역',d:'쪽마다 한국어 번역입니다. 논문을 올리면 모든 쪽이 미리 번역되어 바로 보입니다. 아직 만들어지지 않은 쪽은 그 자리에서 바로 만듭니다.'},
  {sel:'#tabs [data-t=ex]',tab:'ex',t:'해설',d:'쪽마다 핵심 요지, 어려운 개념, 수치 검산, 비판적으로 볼 점을 정리해 줍니다.'},
- {sel:'#tabs [data-t=gl]',tab:'gl',t:'용어',d:'논문의 전문 용어를 한국어로 풀어 둔 사전입니다.'},
- {sel:'#tabs [data-t=ref]',tab:'ref',t:'인용',d:'참고문헌 목록입니다. 문헌마다 \'이 논문에서 왜 인용?\', 웹에서 찾아 요약하기, Google Scholar 링크가 있습니다.'},
- {sel:'#tabs [data-t=memo]',tab:'memo',t:'메모',d:'내가 남긴 하이라이트와 메모가 쪽 순서로 모입니다. 메모를 고치거나, 그 부분을 질문하거나, PPT에 넣을 수 있습니다.'},
+ {sel:'#tabs [data-t=memo]',tab:'memo',t:'메모',d:'내가 남긴 하이라이트와 메모가 쪽 순서로 모입니다. 메모를 고치거나, 그 부분을 질문할 수 있습니다.'},
  {sel:'#tabs [data-t=qa]',tab:'qa',t:'질문',d:'논문에 대해 무엇이든 물어보세요. 질문할 때마다 논문 전체와 지금 보는 쪽을 함께 보내 답합니다. 대화는 논문별로 저장됩니다.'},
- {sel:'#tabs [data-t=ppt]',tab:'ppt',t:'리뷰 PPT',d:'장표 구성을 추천받고, 그림을 자동·캡처로 넣고, 내용을 다듬어 팀 템플릿 .pptx로 내보냅니다. 발표 스크립트는 슬라이드 노트로 들어갑니다.'},
+ {sel:'#tabs [data-t=ppt]',tab:'ppt',t:'리뷰 자료',d:'이 논문 리뷰용으로 만든 PPT·PDF·문서를 올려 두는 보관함입니다. \'팀 공유\'를 켜면 팀원들도 볼 수 있고, 위쪽 \'팀 자료\'에서 팀원들이 올린 자료를 모아 봅니다.'},
  {sel:'#tourBtn',t:'다시 보기',d:'이 설명은 언제든 \'사용법\' 버튼으로 다시 볼 수 있습니다.'}
 ];
-const TOUR_EX={".brand": "<span class=\"lab\">이런 흐름으로 씁니다</span>PDF 올리기 → 번역·해설 보며 읽기 → 드래그·캡처로 질문 → 메모 → 리뷰 PPT 내보내기", "#addBtn": "<span class=\"lab\">예시</span><div class=\"row2\"><span class=\"chip\">📄 paper.pdf</span>→<span><span class=\"spin\"></span>분석 중…</span></div><div class=\"arrow\">↓ 1분 안팎</div>요약 · 핵심 문장 12개 · 용어 20개 · 참고문헌 56개가 자동으로 채워짐", "#libBtn": "<span class=\"lab\">보관함 카드 예시</span><b>Machine learning-enabled anomaly detection…</b><div style=\"color:var(--mute)\">15쪽 중 9쪽 읽음 · 9쪽에서 멈춤</div><span class=\"chip\">하이라이트 <b>6</b></span><span class=\"chip\">메모 <b>3</b></span><span class=\"chip\">질문 <b>5</b></span><span class=\"chip\">PPT 장표 <b>12</b></span><div style=\"margin-top:6px;color:var(--mute)\">→ '기록 펼쳐보기'로 열지 않고 메모·질문 확인</div>", ".paper": "<span class=\"lab\">예시</span>제목에 마우스 올리기 → <i>Cannizzaro et al. · J. Intell. Manuf. 2025 · doi:…</i> 표시", "#jump": "<span class=\"lab\">예시</span>목차·그림·표로 이동 ▾<br>　방법론 — 8쪽<br>　<b>그림 3 프레임워크 구조 — 10쪽</b> ← 선택하면 바로 이동<br>　표 6 성능 지표 — 12쪽", "#find": "<span class=\"lab\">예시: \"autoencoder\" 검색</span>원문 9곳 일치 · 노란 표시<br>2쪽 · 원문 — …a generative deep learning model (typically, an <b style=\"color:var(--acc)\">autoencoder</b>)…<br>8쪽 · 번역·해설 — …<b style=\"color:var(--acc)\">오토인코더</b>는 인코더-디코더 구조…", "#fitBtn": "<span class=\"lab\">예시</span><b>쪽 맞춤</b>: 한 쪽 전체가 한 화면에 · <b>폭 맞춤</b>: 글씨 크게, 스크롤하며 읽기", "#capBtn": "<span class=\"lab\">사용 예시</span><div class=\"mpage\"><div class=\"ln\"></div><div class=\"ln\" style=\"width:60%\"></div><div class=\"fig\"></div><div class=\"cbox\"></div></div><div class=\"arrow\">↓ 그림 영역을 드래그</div><div class=\"row2\"><span class=\"thumb\"></span><span>질문창에 자동 첨부 → <i>\"이 그림의 (f)~(g) 단계가 뭘 뜻해?\"</i></span></div>", "#autoHl": "<span class=\"lab\">예시</span><div class=\"en\"><span style=\"background:#e5484d38\">상용 장비는 변수별 독립 임계값만 쓴다</span> … <span style=\"background:#0090ff38\">재구성 오차를 이상 점수로 사용</span> … <span style=\"background:#30a46c38\">F1 90%, 평균 6시간 먼저 예측</span></div><div style=\"margin-top:6px\"><span class=\"dot\" style=\"background:var(--c-problem)\"></span>문제 <span class=\"dot\" style=\"background:var(--c-method)\"></span>방법 <span class=\"dot\" style=\"background:var(--c-result)\"></span>결과 <span class=\"dot\" style=\"background:var(--c-novelty)\"></span>새로움 <span class=\"dot\" style=\"background:var(--c-limit)\"></span>한계</div>", ".pg.on": "<span class=\"lab\">원문을 드래그하면</span><div class=\"en\">…we put into effect the so-called <span class=\"sel\">reconstruction-based anomaly detection</span>, where a generative…</div><div class=\"mpop\"><span class=\"on\">설명</span><span>번역</span><span>질문에 넣기</span><span>PPT에</span><span>메모</span><i style=\"background:#ffd400\"></i><i style=\"background:#4cd964\"></i><i style=\"background:#5ac8fa\"></i><i style=\"background:#ff6fb5\"></i></div><div class=\"arrow\">↓ '설명'을 누르면 질문 탭에 답이 옴</div><div class=\"bub a\">재구성 기반 이상탐지는 정상 데이터만으로 입력을 복원하도록 학습한 뒤, 복원 오차가 큰 구간을 이상으로 보는 방식입니다 (9쪽)…</div>", ".bar": "<span class=\"lab\">예시</span><b>2 / 15</b> 서론 (계속) 　<kbd>‹</kbd> <kbd>›</kbd> 또는 키보드 <kbd>←</kbd> <kbd>→</kbd>", "#tabs [data-t=sum]": "<span class=\"lab\">예시</span><div class=\"bub a\" style=\"max-width:100%\"><b>한눈에 보기</b> — 장비 로그 16개 변수로 LSTM 오토인코더를 학습해… F1 약 90%, 평균 6시간 먼저 실패 예측</div><span class=\"chip\">F1 <b>91%</b></span><span class=\"chip\">평균 선행 <b>6.0 h</b></span><span class=\"chip\">작업 수 <b>80</b></span>", "#tabs [data-t=tr]": "<span class=\"lab\">예시</span><div class=\"en\" style=\"font-family:inherit\">전자빔 분말 베드 융합(PBF-EB) 적층제조는 많은 장점과 함께 산업계 도입이 늘고 있지만, 현재 시스템은 여전히 불안정하며…</div>", "#tabs [data-t=ex]": "<span class=\"lab\">예시</span><div style=\"border-left:3px solid var(--acc);padding-left:8px\"><b>주의</b>: 테스트셋은 실패 6 / 성공 6 = 12개 작업뿐이라 'F1 90%'의 신뢰구간은 넓다.</div>", "#tabs [data-t=gl]": "<span class=\"lab\">예시</span><b>δ (델타)</b> — 작업 단위 실패 판정 임계값. 이상 윈도 누적 개수, 본 논문은 10.", "#tabs [data-t=ref]": "<span class=\"lab\">예시</span>Li, G., & Jung, J. J. (2023). Deep learning for anomaly detection…<br><span class=\"chip\">이 논문에서 왜 인용?</span><span class=\"chip\">웹에서 찾아 요약</span><span class=\"chip\">Scholar</span><div class=\"bub a\" style=\"max-width:100%;margin-top:6px\">9쪽 방법론에서 재구성 기반 탐지의 근거로 인용…</div>", "#tabs [data-t=memo]": "<span class=\"lab\">예시</span><div style=\"border-left:4px solid #ffd400;padding-left:8px\">\"δ = 10 is the value providing the best trade-off…\"</div><div style=\"margin-top:4px\">✎ 누적 카운트에 감쇠가 없음 → 긴 작업일수록 불리? 질문하기</div>", "#tabs [data-t=qa]": "<span class=\"lab\">예시</span><div class=\"bub u\">δ 누적 카운트 방식의 약점은?</div><div class=\"bub a\">카운트가 리셋·감쇠되지 않아 작업이 길수록 우연한 3σ 초과가 쌓여… (10쪽)</div>", "#tabs [data-t=ppt]": "<span class=\"lab\">예시: 추천받은 장표</span><div class=\"mslide\"><div class=\"tb3\">성능 평가</div><div class=\"b\"><b>❖ 작업 결과 예측</b></div><div class=\"b\">• 실패 정밀도 100%, 재현율 83%</div><div class=\"b\">• 평균 6시간 앞서 실패 예측</div></div><div style=\"margin-top:6px\">추천 이유 · 추천 그림(12쪽 표 6) · 발표 스크립트 → ⬇ PPTX</div>", "#tourBtn": "<span class=\"lab\">팁</span>원문 드래그 → 'PPT에'를 누르면 선택한 문장이 지금 고른 장표에 바로 들어갑니다."};
+const TOUR_EX={".brand": "<span class=\"lab\">이런 흐름으로 씁니다</span>PDF 올리기 → 번역·해설 보며 읽기 → 드래그·캡처로 질문 → 메모 → 리뷰 자료 보관", "#addBtn": "<span class=\"lab\">예시</span><div class=\"row2\"><span class=\"chip\">📄 paper.pdf</span>→<span><span class=\"spin\"></span>분석 중…</span></div><div class=\"arrow\">↓ 1분 안팎</div>요약 · 핵심 문장 12개 · 용어 20개 · 참고문헌 56개가 자동으로 채워짐", "#libBtn": "<span class=\"lab\">보관함 카드 예시</span><b>Machine learning-enabled anomaly detection…</b><div style=\"color:var(--mute)\">15쪽 중 9쪽 읽음 · 9쪽에서 멈춤</div><span class=\"chip\">하이라이트 <b>6</b></span><span class=\"chip\">메모 <b>3</b></span><span class=\"chip\">질문 <b>5</b></span><span class=\"chip\">리뷰 자료 <b>2</b></span><div style=\"margin-top:6px;color:var(--mute)\">→ '기록 펼쳐보기'로 열지 않고 메모·질문 확인</div>", ".paper": "<span class=\"lab\">예시</span>제목에 마우스 올리기 → <i>Cannizzaro et al. · J. Intell. Manuf. 2025 · doi:…</i> 표시", "#jump": "<span class=\"lab\">예시</span>목차·그림·표로 이동 ▾<br>　방법론 — 8쪽<br>　<b>그림 3 프레임워크 구조 — 10쪽</b> ← 선택하면 바로 이동<br>　표 6 성능 지표 — 12쪽", "#find": "<span class=\"lab\">예시: \"autoencoder\" 검색</span>원문 9곳 일치 · 노란 표시<br>2쪽 · 원문 — …a generative deep learning model (typically, an <b style=\"color:var(--acc)\">autoencoder</b>)…<br>8쪽 · 번역·해설 — …<b style=\"color:var(--acc)\">오토인코더</b>는 인코더-디코더 구조…", "#fitBtn": "<span class=\"lab\">예시</span><b>쪽 맞춤</b>: 한 쪽 전체가 한 화면에 · <b>폭 맞춤</b>: 글씨 크게, 스크롤하며 읽기", "#capBtn": "<span class=\"lab\">사용 예시</span><div class=\"mpage\"><div class=\"ln\"></div><div class=\"ln\" style=\"width:60%\"></div><div class=\"fig\"></div><div class=\"cbox\"></div></div><div class=\"arrow\">↓ 그림 영역을 드래그</div><div class=\"row2\"><span class=\"thumb\"></span><span>질문창에 자동 첨부 → <i>\"이 그림의 (f)~(g) 단계가 뭘 뜻해?\"</i></span></div>", "#autoHl": "<span class=\"lab\">예시</span><div class=\"en\"><span style=\"background:#e5484d38\">상용 장비는 변수별 독립 임계값만 쓴다</span> … <span style=\"background:#0090ff38\">재구성 오차를 이상 점수로 사용</span> … <span style=\"background:#30a46c38\">F1 90%, 평균 6시간 먼저 예측</span></div><div style=\"margin-top:6px\"><span class=\"dot\" style=\"background:var(--c-problem)\"></span>문제 <span class=\"dot\" style=\"background:var(--c-method)\"></span>방법 <span class=\"dot\" style=\"background:var(--c-result)\"></span>결과 <span class=\"dot\" style=\"background:var(--c-novelty)\"></span>새로움 <span class=\"dot\" style=\"background:var(--c-limit)\"></span>한계</div>", ".pg.on": "<span class=\"lab\">원문을 드래그하면</span><div class=\"en\">…we put into effect the so-called <span class=\"sel\">reconstruction-based anomaly detection</span>, where a generative…</div><div class=\"mpop\"><span class=\"on\">설명</span><span>번역</span><span>질문에 넣기</span><span>메모</span><i style=\"background:#ffd400\"></i><i style=\"background:#4cd964\"></i><i style=\"background:#5ac8fa\"></i><i style=\"background:#ff6fb5\"></i></div><div class=\"arrow\">↓ '설명'을 누르면 질문 탭에 답이 옴</div><div class=\"bub a\">재구성 기반 이상탐지는 정상 데이터만으로 입력을 복원하도록 학습한 뒤, 복원 오차가 큰 구간을 이상으로 보는 방식입니다 (9쪽)…</div>", ".bar": "<span class=\"lab\">예시</span><b>2 / 15</b> 서론 (계속) 　<kbd>‹</kbd> <kbd>›</kbd> 또는 키보드 <kbd>←</kbd> <kbd>→</kbd>", "#tabs [data-t=sum]": "<span class=\"lab\">예시</span><div class=\"bub a\" style=\"max-width:100%\"><b>한눈에 보기</b> — 장비 로그 16개 변수로 LSTM 오토인코더를 학습해… F1 약 90%, 평균 6시간 먼저 실패 예측</div><span class=\"chip\">F1 <b>91%</b></span><span class=\"chip\">평균 선행 <b>6.0 h</b></span><span class=\"chip\">작업 수 <b>80</b></span>", "#tabs [data-t=tr]": "<span class=\"lab\">예시</span><div class=\"en\" style=\"font-family:inherit\">전자빔 분말 베드 융합(PBF-EB) 적층제조는 많은 장점과 함께 산업계 도입이 늘고 있지만, 현재 시스템은 여전히 불안정하며…</div>", "#tabs [data-t=ex]": "<span class=\"lab\">예시</span><div style=\"border-left:3px solid var(--acc);padding-left:8px\"><b>주의</b>: 테스트셋은 실패 6 / 성공 6 = 12개 작업뿐이라 'F1 90%'의 신뢰구간은 넓다.</div>", "#tabs [data-t=gl]": "<span class=\"lab\">예시</span><b>δ (델타)</b> — 작업 단위 실패 판정 임계값. 이상 윈도 누적 개수, 본 논문은 10.", "#tabs [data-t=ref]": "<span class=\"lab\">예시</span>Li, G., & Jung, J. J. (2023). Deep learning for anomaly detection…<br><span class=\"chip\">이 논문에서 왜 인용?</span><span class=\"chip\">웹에서 찾아 요약</span><span class=\"chip\">Scholar</span><div class=\"bub a\" style=\"max-width:100%;margin-top:6px\">9쪽 방법론에서 재구성 기반 탐지의 근거로 인용…</div>", "#tabs [data-t=memo]": "<span class=\"lab\">예시</span><div style=\"border-left:4px solid #ffd400;padding-left:8px\">\"δ = 10 is the value providing the best trade-off…\"</div><div style=\"margin-top:4px\">✎ 누적 카운트에 감쇠가 없음 → 긴 작업일수록 불리? 질문하기</div>", "#tabs [data-t=qa]": "<span class=\"lab\">예시</span><div class=\"bub u\">δ 누적 카운트 방식의 약점은?</div><div class=\"bub a\">카운트가 리셋·감쇠되지 않아 작업이 길수록 우연한 3σ 초과가 쌓여… (10쪽)</div>", "#tabs [data-t=ppt]": "<span class=\"lab\">예시: 보관함</span><div class=\"row2\"><span class=\"chip\">PPTX 논문리뷰_조승근.pptx · 팀 공유 중</span><span class=\"chip\">PDF 발표노트.pdf</span></div><div style=\"margin-top:6px\">+ 파일 올리기 · 끌어다 놓기 · 내려받기 · 팀 공유 켜기/끄기</div>", "#tourBtn": "<span class=\"lab\">팁</span>위쪽 \'팀 자료\'에서 팀원들이 공유한 리뷰 PPT를 논문별로 볼 수 있습니다."};
 let tourI=-1,tourPrevTab=null;
 async function startTour(){
  if(!D){await openPaper({...ls.get('rv:bi',builtinRec()),explicit:true});await sleep(400)}

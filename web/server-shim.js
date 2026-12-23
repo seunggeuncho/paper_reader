@@ -1,3 +1,4 @@
+window.__PR_SERVER__=true;
 /* 회사 서버용 연결층: 앱이 쓰던 claude.use(...) 기능을 이 서버의 API로 이어 준다. */
 (function(){
 const $=s=>document.querySelector(s);
@@ -77,9 +78,15 @@ async function sample(input,opts={}){
  const isChat=Array.isArray(input);const messages=isChat?input:[{role:'user',content:String(input)}];
  const images=[];for(const b of opts.images||[])images.push({type:b.type||'image/jpeg',data:await toB64(b)});
  const body={messages,images,feature:opts.__feature||guessFeature(messages[messages.length-1].content,isChat),paper:($('#dTitle')?.textContent||'').slice(0,200)};
- const r=await api('/api/llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:opts.signal});
- const rd=r.body.getReader(),dec=new TextDecoder();let text='';
- for(;;){const {value,done}=await rd.read();if(done){setTimeout(()=>window.__prRefreshTok?.(),1500);break}const delta=dec.decode(value,{stream:true});text+=delta;if(opts.onText)try{opts.onText({text,delta})}catch(e){}}
+ LIVE.n++;drawTok();
+ let text='',raw='';const clean=t=>t.replace(/<think>[\s\S]*?(<\/think>|$)/g,'').replace(/^\s+/,''); // Qwen 등의 생각 과정 숨김
+ try{
+  const r=await api('/api/llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:opts.signal});
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const {value,done}=await rd.read();if(done)break;const delta=dec.decode(value,{stream:true});raw+=delta;LIVE.est+=Math.max(1,Math.round(delta.length/2));drawTok();
+   const nt=clean(raw);if(nt!==text){const d=nt.slice(text.length);text=nt;if(opts.onText)try{opts.onText({text,delta:d})}catch(e){}}}
+ }finally{LIVE.n--;if(!LIVE.n){setTimeout(()=>window.__prRefreshTok?.(),1200)}drawTok()}
+ if(/^\s*\[오류\]/.test(text)||/\n\[오류\]/.test(text))throw {code:'error',message:'AI 서버 오류: '+text.split('[오류]').pop().trim().slice(0,200)};
  return {text,truncated:false,sources:[]};
 }
 function parseJSON(t){
@@ -117,17 +124,23 @@ window.claude={use:async name=>{await ready;return caps[name]??null}};
 /* ---------- 사용자 메뉴 ---------- */
 function addUserMenu(){
  const bar=document.querySelector('.appbar');if(!bar)return setTimeout(addUserMenu,100);
- bar.insertAdjacentHTML('beforeend',`<button class="ab" id="prMe" title="내 계정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lb">${esc(me.name)}</span><span class="lb" id="prTok" style="font-size:12px;opacity:.75"></span><span id="prBadge" hidden style="background:#ff4f00;color:#fff;border-radius:99px;font-size:12px;padding:0 7px;line-height:18px"></span></button>`);
- $('#prMe').onclick=openMenu;refreshTok();setInterval(refreshTok,60000);
+ bar.insertAdjacentHTML('beforeend',`<button class="ab tokpill" id="prTok" title="내 AI 토큰 사용량 (누르면 자세히)"><span class="tkdot"></span><span id="prTokTxt">토큰 …</span></button><button class="ab" id="prMe" title="내 계정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lb">${esc(me.name)}</span><span id="prBadge" hidden style="background:#ff4f00;color:#fff;border-radius:99px;font-size:12px;padding:0 7px;line-height:18px"></span></button>`);
+ $('#prMe').onclick=openMenu;$('#prTok').onclick=openMenu;refreshTok();setInterval(refreshTok,20000);
+ if(!document.getElementById('tokcss')){const st=document.createElement('style');st.id='tokcss';st.textContent=`.tokpill{font-variant-numeric:tabular-nums;gap:7px}.tokpill .tkdot{width:8px;height:8px;border-radius:50%;background:#7bd389;flex:none}.tokpill.live .tkdot{background:#ffb020;animation:tkp 1s ease-in-out infinite}@keyframes tkp{50%{opacity:.25}}@media(max-width:640px){.tokpill #prTokTxt{font-size:12px}}`;document.head.appendChild(st)}
  if(me.admin)fetch('/api/admin/users').then(r=>r.json()).then(L=>{const n=L.filter(u=>u.pending).length;if(n){const b=$('#prBadge');b.hidden=false;b.textContent=n;b.title='가입 승인 대기 '+n+'명'}}).catch(()=>{});
 }
 const fmtTok=n=>n>=1e6?(n/1e6).toFixed(n>=1e7?0:1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e5?0:1)+'K':String(n||0);
-async function refreshTok(){try{const u=await j('/api/usage/me');const t=$('#prTok');if(t){t.textContent='· '+fmtTok(u.all.total)+' 토큰';t.title=`전체 ${u.all.total.toLocaleString()} 토큰 · 이번 달 ${u.month.total.toLocaleString()} · 오늘 ${u.today.total.toLocaleString()}`}}catch(e){}}
+const LIVE={n:0,est:0};let TOK=null;
+function drawTok(){const b=$('#prTok'),t=$('#prTokTxt');if(!b||!t)return;b.classList.toggle('live',LIVE.n>0);
+ const today=TOK?.today?.total||0,all=TOK?.all?.total||0;
+ t.textContent=`오늘 ${fmtTok(today)} · 전체 ${fmtTok(all)}${LIVE.n?` · 응답 중${LIVE.est?' +'+fmtTok(LIVE.est):''}`:''}`;
+ b.title=`내 AI 토큰 사용량\n오늘 ${today.toLocaleString()} · 이번 달 ${(TOK?.month?.total||0).toLocaleString()} · 전체 ${all.toLocaleString()}${LIVE.n?'\n응답 중 +는 지금 받고 있는 답의 어림값입니다. 끝나면 입력까지 합친 정확한 값으로 바뀝니다.':''}`}
+async function refreshTok(){try{TOK=await j('/api/usage/me');if(!LIVE.n)LIVE.est=0;drawTok()}catch(e){}}
 window.__prRefreshTok=refreshTok;
 function modal(html){const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;z-index:90;background:#0008;display:grid;place-items:center;padding:16px';w.innerHTML=`<div style="background:var(--pane,#fff);color:var(--ink,#111);border-radius:14px;padding:20px 22px;width:min(520px,100%);max-height:86vh;overflow:auto">${html}</div>`;w.onclick=e=>{if(e.target===w)w.remove()};document.body.appendChild(w);return w}
 async function openMenu(){
  const w=modal(`<div style="display:flex;align-items:center;gap:8px"><b style="font-size:18px;flex:1">${esc(me.name)} <span style="font-weight:400;color:#888;font-size:14px">(${esc(me.username)})</span></b><button class="ghost" data-x>닫기</button></div>
- <p class="note">AI: ${esc(me.llm.provider==='anthropic'?'Claude API':'회사 모델 서버')} · ${esc(me.llm.model)}</p>
+ <p class="note">AI: ${esc(me.llm.provider==='anthropic'?'Claude API':'회사 모델 서버')} · ${esc(me.llm.model)} · 앱 버전 ${esc(me.version||'이전 버전')}</p>
  ${me.log_content?'<p class="note">AI 질문·답변은 팀 관리 목적으로 서버에 기록되며 관리자가 볼 수 있습니다.</p>':''}<h4 style="margin:14px 0 6px">내 AI 사용량</h4><div id="prUse" class="note">불러오는 중…</div>
  <div class="chips" style="margin-top:14px"><button class="ghost" data-pw>비밀번호 변경</button>${me.admin?`<a class="ghost" href="/admin.html" target="_blank">관리자 페이지${$('#prBadge')&&!$('#prBadge').hidden?` · 승인 대기 ${$('#prBadge').textContent}명`:''}</a>`:''}<button class="ghost" data-out>로그아웃</button></div><div id="prPw"></div>`);
  w.querySelector('[data-x]').onclick=()=>w.remove();
