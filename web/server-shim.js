@@ -137,7 +137,11 @@ function drawTok(){const b=$('#prTok'),t=$('#prTokTxt');if(!b||!t)return;b.class
  b.title=`내 AI 토큰 사용량\n오늘 ${today.toLocaleString()} · 이번 달 ${(TOK?.month?.total||0).toLocaleString()} · 전체 ${all.toLocaleString()}${LIVE.n?'\n응답 중 +는 지금 받고 있는 답의 어림값입니다. 끝나면 입력까지 합친 정확한 값으로 바뀝니다.':''}`}
 async function refreshTok(){try{TOK=await j('/api/usage/me');if(!LIVE.n)LIVE.est=0;drawTok()}catch(e){}}
 window.__prRefreshTok=refreshTok;
-function modal(html){const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;z-index:90;background:#0008;display:grid;place-items:center;padding:16px';w.innerHTML=`<div style="background:var(--pane,#fff);color:var(--ink,#111);border-radius:14px;padding:20px 22px;width:min(520px,100%);max-height:86vh;overflow:auto">${html}</div>`;w.onclick=e=>{if(e.target===w)w.remove()};document.body.appendChild(w);return w}
+function modal(html){ // FDAE 공통 창 모양 (fdae-ui.js)
+ const w=document.createElement('div');w.className='fd-ov';w.innerHTML=`<div class="fd-box wide"><div class="fd-bar"></div><div style="padding:20px 22px 22px">${html}</div></div>`;
+ const close=()=>{w.classList.add('out');setTimeout(()=>w.remove(),160);document.removeEventListener('keydown',k,true)};
+ const k=e=>{if(e.key==='Escape'&&document.body.contains(w)){e.stopImmediatePropagation();close()}};document.addEventListener('keydown',k,true);
+ w.onclick=e=>{if(e.target===w)close()};document.body.appendChild(w);w.close=close;return w}
 async function openMenu(){
  const w=modal(`<div style="display:flex;align-items:center;gap:8px"><b style="font-size:18px;flex:1">${esc(me.name)} <span style="font-weight:400;color:#888;font-size:14px">(${esc(me.username)})</span></b><button class="ghost" data-x>닫기</button></div>
  <p class="note">AI: ${esc(me.llm.provider==='anthropic'?'Claude API':'회사 모델 서버')} · ${esc(me.llm.model)} · 앱 버전 ${esc(me.version||'이전 버전')}</p>

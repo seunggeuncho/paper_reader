@@ -179,7 +179,9 @@ async function showLib(){
   const pk=e.target.closest('[data-peek]');if(pk){const box=$('peek-'+pk.dataset.peek);if(!box.hidden){box.hidden=true;pk.textContent='기록 펼쳐보기';return}box.hidden=false;pk.textContent='기록 접기';box.innerHTML='<p class="note"><span class="spin"></span>불러오는 중…</p>';box.innerHTML=peekHtml(await loadRecords(find(pk.dataset.peek)));return}
   const pg=e.target.closest('[data-pgo]');if(pg){const r=find(pg.closest('.card').dataset.id);r.lastPage=+pg.dataset.pgo;openTab=pg.dataset.tab||null;openPaper(r);return}
   const mx=e.target.closest('[data-mdx]');if(mx){const r=find(mx.dataset.mdx);copy(reviewMd(r,await loadRecords(r)),mx);return}
-  const d=e.target.closest('[data-delp]');if(d){const r=find(d.dataset.delp);if(d.dataset.sure!=='1'){d.dataset.sure='1';d.textContent='정말 삭제(기록도 모두)';return}await deletePaper(r);showLib()}
+  const d=e.target.closest('[data-delp]');if(d){const r=find(d.dataset.delp);if(!r)return;
+   if(!(await FD.confirm(r.builtin?{title:'목록에서 뺄까요?',msg:r.title,ok:'빼기'}:{title:'논문을 삭제할까요?',msg:r.title,sub:'하이라이트·메모·질문·번역·리뷰 자료까지 모두 지워지고 되돌릴 수 없습니다.',ok:'삭제',danger:true})))return;
+   await deletePaper(r);showLib();toast(r.builtin?'목록에서 뺐습니다':'삭제했습니다',2000)}
  };
  $('libNote').textContent=`논문별로 읽던 쪽·하이라이트·메모·질문·번역·리뷰 자료가 보관됩니다. ${cap.db?'계정에 저장되어 다른 기기에서도 그대로 이어집니다.':'지금은 이 브라우저에 저장됩니다.'}`;
  installBtn();
@@ -880,7 +882,7 @@ function wireFiles(){const box=$('fbox');if(!box)return;
   if(t.dataset.fsh){t.disabled=true;try{await setShare(it,!it.shared);await KV.set(D.id,'file',it.id,it);toast(it.shared?'팀원도 볼 수 있게 공유했습니다':'공유를 껐습니다',2000)}catch(err){toast('공유 변경 실패: '+err.message,4000)}rPpt();return}
   if(t.dataset.fopen){window.open('/_blob/'+it.ref.a,'_blank','noopener');return}
   if(t.dataset.fdl){downloadFile(it);return}
-  if(!confirm(`'${it.name}'을 보관함에서 지울까요?${it.shared?' 팀 공유도 함께 꺼집니다.':''} 되돌릴 수 없습니다.`))return;
+  if(!(await FD.confirm({title:'리뷰 자료를 지울까요?',msg:`'${it.name}'`,sub:`${it.shared?'팀 공유도 함께 꺼집니다. ':''}지우면 되돌릴 수 없습니다.`,ok:'삭제',danger:true})))return;
   D.files=D.files.filter(f=>f.id!==id);await KV.del(D.id,'file',id);BLOB.del(it.ref);stats();rPpt()}}
 function slideCard(s,i){
  const dk=deck();
