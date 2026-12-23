@@ -32,6 +32,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mute);font-weight:600;font-size:13px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
+.seg2{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg2 button{border:0;border-radius:0;background:transparent;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}.seg2 button.on{background:var(--navy);color:#fff}
 .brow{display:grid;grid-template-columns:8em minmax(0,1fr) 5em;gap:8px;align-items:center;font-size:14px;margin:5px 0}
 .brow i{display:block;height:14px;border-radius:4px;background:var(--navy)}
 .brow em{font-style:normal;text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -63,10 +64,10 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
  </div>
  <div class="kpi" id="kpi"></div>
  <section><h2>사용자별 사용량</h2><div class="scroll"><table id="tu"></table></div></section>
- <div class="grid2">
-  <section><h2>기능별</h2><div id="feat"></div></section>
-  <section><h2>날짜별 호출 수</h2><div class="days" id="days"></div><div class="muted" id="dayl"></div></section>
- </div>
+ <section><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0;flex:1">기능별 토큰 사용</h2><div class="seg2" id="featSeg"><button data-fs="period" class="on">조회 기간</button><button data-fs="all">전체 기간</button></div></div>
+  <p class="muted" style="margin:6px 0 10px">어떤 기능이 토큰을 많이 쓰는지 봅니다. 합계 = 입력 + 출력. 캐시는 입력 중 싸게 처리된 양입니다(Claude).</p>
+  <div class="scroll"><table id="feat"></table></div></section>
+ <section><h2>날짜별 호출 수</h2><div class="days" id="days"></div><div class="muted" id="dayl"></div></section>
  <section><h2>최근 AI 호출</h2><p class="muted" id="logNote">질문을 누르면 질문과 답변 전체를 봅니다. 토큰 수 옆의 ≈는 모델 서버가 개수를 알려 주지 않아 글자 수로 추정한 값입니다.</p><div class="scroll"><table id="tr"></table></div></section>
  <section><h2>접속·활동 기록</h2><div class="scroll"><table id="te"></table></div></section>
  <section id="pendSec" hidden style="border:2px solid var(--acc)"><h2>가입 승인 대기 <span id="pendN"></span></h2><div class="scroll"><table id="tp"></table></div></section>
@@ -81,6 +82,13 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>(n||0).toLocaleString('ko-KR');
+let featMode='period';
+function drawFeat(){const d=window.__lastUsage;if(!d)return;const F=(featMode==='all'?d.by_feature_all:d.by_feature)||[];
+ const tot=F.reduce((s,x)=>s+(x.i||0)+(x.o||0),0)||1;
+ const kt=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n||0);
+ $('feat').innerHTML=F.length?'<tr><th>기능</th><th>비율</th><th class="n">합계</th><th class="n">입력</th><th class="n">출력</th><th class="n">캐시</th><th class="n">호출</th><th class="n">호출당</th><th class="n">사용자</th><th class="n">예상 비용</th></tr>'+F.map(x=>{const t=(x.i||0)+(x.o||0),p=t/tot*100;
+  return `<tr><td><b>${esc(x.feature)}</b></td><td style="min-width:180px"><div style="display:flex;align-items:center;gap:8px"><i style="display:block;height:12px;border-radius:4px;background:var(--navy);width:${Math.max(2,p)}%"></i><span class="muted">${p.toFixed(1)}%</span></div></td><td class="n"><b>${fmt(t)}</b></td><td class="n">${fmt(x.i)}</td><td class="n">${fmt(x.o)}</td><td class="n">${fmt(x.cached)}</td><td class="n">${fmt(x.n)}</td><td class="n">${kt(Math.round(t/Math.max(1,x.n)))}</td><td class="n">${fmt(x.users)}</td><td class="n">$${(x.cost||0).toFixed(2)}</td></tr>`}).join(''):'<tr><td class="muted">기록 없음</td></tr>'}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-fs]');if(!b)return;featMode=b.dataset.fs;document.querySelectorAll('#featSeg button').forEach(x=>x.classList.toggle('on',x===b));drawFeat()});
 const dt=ts=>ts?new Date(ts*1000).toLocaleString('ko-KR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const EVT={signup:'가입 신청',login:'로그인',login_fail:'로그인 실패',upload:'파일 업로드',admin_add_user:'계정 생성',admin_update_user:'계정 변경'};
@@ -95,8 +103,7 @@ async function load(){
  const active=d.per_user.filter(u=>u.n).length;
  $('kpi').innerHTML=[[fmt(T.n),'AI 호출'],[active+'명','사용한 사람'],[fmt(T.i),'입력 토큰'],[fmt(T.o),'출력 토큰'],[T.c?'$'+T.c.toFixed(2):'–','추정 비용'],[fmt(T.e),'실패한 호출']].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
  $('tu').innerHTML='<tr><th>사용자</th><th>이름</th><th class="n">호출</th><th class="n">입력 토큰</th><th class="n">출력 토큰</th><th class="n">추정 비용</th><th class="n">실패</th><th class="n">전체 누적 토큰</th><th>마지막 사용</th></tr>'+d.per_user.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td class="n">${fmt(u.n)}</td><td class="n">${fmt(u.i)}</td><td class="n">${fmt(u.o)}</td><td class="n">${u.cost?'$'+u.cost.toFixed(2):'–'}</td><td class="n ${u.errors?'err':''}">${fmt(u.errors)}</td><td class="n">${fmt(u.all_total)}</td><td>${dt(u.last)}</td></tr>`).join('');
- const mx=Math.max(1,...d.by_feature.map(x=>x.n));
- $('feat').innerHTML=d.by_feature.map(x=>`<div class="brow"><span>${esc(x.feature)}</span><i style="width:${x.n/mx*100}%"></i><em>${fmt(x.n)}회</em></div>`).join('')||'<p class="muted">기록 없음</p>';
+ window.__lastUsage=d;drawFeat();
  const md=Math.max(1,...d.daily.map(x=>x.n));
  $('days').innerHTML=d.daily.map(x=>`<div style="height:${x.n/md*100}%" data-t="${x.d} · ${x.n}회 · ${fmt((x.i||0)+(x.o||0))} 토큰"></div>`).join('');
  $('dayl').textContent=d.daily.length?`${d.daily[0].d} ~ ${d.daily[d.daily.length-1].d} · 막대에 마우스를 올리면 수치`:'기록 없음';

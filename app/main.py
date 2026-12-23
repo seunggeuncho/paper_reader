@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
-APP_VERSION = "2026.12.23-1"  # 화면 오른쪽 위 이름 메뉴와 /api/version 에 표시됩니다
+APP_VERSION = "2026.12.23-3"  # 화면 오른쪽 위 이름 메뉴와 /api/version 에 표시됩니다
 WEB = Path(os.getenv("WEB_DIR", BASE / "web"))
 BLOBS = DATA / "blobs"
 DB_PATH = DATA / "app.db"
@@ -93,6 +93,9 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN active INTEGER DEFAULT 1")
         if "pending" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN pending INTEGER DEFAULT 0")
+        scols = {x[1] for x in c.execute("PRAGMA table_info(shares)").fetchall()}
+        if scols and "kind" not in scols:
+            c.execute("ALTER TABLE shares ADD COLUMN kind TEXT DEFAULT 'file'")
         bcols = {x[1] for x in c.execute("PRAGMA table_info(blobs)").fetchall()}
         if "name" not in bcols:
             c.execute("ALTER TABLE blobs ADD COLUMN name TEXT")
@@ -341,7 +344,10 @@ async def share_add(req: Request):
     paper = str(b.get("paper", ""))[:300]
     name = str(b.get("name", "") or (r["name"] if "name" in r.keys() else "") or "파일")[:200]
     with db() as c:
-        c.execute("INSERT OR REPLACE INTO shares VALUES(?,?,?,?,?,?,?)", (bid, u["id"], paper, paper_key(paper), name, r["size"], time.time()))
+        kind = "paper" if b.get("kind") == "paper" else "file"
+        old = c.execute("SELECT created FROM shares WHERE blob_id=?", (bid,)).fetchone()
+        c.execute("INSERT OR REPLACE INTO shares(blob_id,user_id,paper,paper_key,name,size,created,kind) VALUES(?,?,?,?,?,?,?,?)",
+                  (bid, u["id"], paper, paper_key(paper), name, r["size"], old["created"] if old else time.time(), kind))
     log_event(u["id"], "share", f"{name} · {paper[:60]}", req)
     return {"ok": True}
 
@@ -358,17 +364,17 @@ async def share_del(req: Request, bid: str):
     return {"ok": True}
 
 @app.get("/api/shared")
-async def share_list(req: Request, paper: str = ""):
+async def share_list(req: Request, paper: str = "", kind: str = "file"):
     u = need_user(req)
-    q = "SELECT s.*, COALESCE(us.name, us.username) AS who FROM shares s LEFT JOIN users us ON us.id=s.user_id"
-    args: list = []
+    q = "SELECT s.*, COALESCE(us.name, us.username) AS who FROM shares s LEFT JOIN users us ON us.id=s.user_id WHERE COALESCE(s.kind,'file')=?"
+    args: list = ["paper" if kind == "paper" else "file"]
     if paper:
-        q += " WHERE s.paper_key=?"; args.append(paper_key(paper))
+        q += " AND s.paper_key=?"; args.append(paper_key(paper))
     q += " ORDER BY s.created DESC LIMIT 500"
     with db() as c:
         rows = c.execute(q, args).fetchall()
     return [{"id": r["blob_id"], "paper": r["paper"], "name": r["name"], "size": r["size"], "t": r["created"] * 1000,
-             "who": r["who"] or "알 수 없음", "mine": r["user_id"] == u["id"]} for r in rows]
+             "who": r["who"] or "알 수 없음", "mine": r["user_id"] == u["id"], "kind": r["kind"] or "file"} for r in rows]
 
 @app.get("/_shared/{bid}")
 async def share_get(req: Request, bid: str):
@@ -613,7 +619,9 @@ async def admin_usage(req: Request, frm: str | None = None, to: str | None = Non
                  FROM users u LEFT JOIN usage g ON g.user_id=u.id AND {w.replace('ts','g.ts').replace('user_id','g.user_id')}
                  GROUP BY u.id ORDER BY n DESC""", a).fetchall()
         alltime = {r["user_id"]: r["t"] for r in c.execute("SELECT user_id, COALESCE(SUM(in_tokens),0)+COALESCE(SUM(out_tokens),0) t FROM usage GROUP BY user_id")}
-        by_feature = c.execute(f"SELECT feature, COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE {w} GROUP BY feature ORDER BY n DESC", a).fetchall()
+        FQ = "SELECT feature, COUNT(*) n, COALESCE(SUM(in_tokens),0) i, COALESCE(SUM(out_tokens),0) o, COALESCE(SUM(cached_tokens),0) cached, COUNT(DISTINCT user_id) users FROM usage WHERE {} GROUP BY feature ORDER BY (COALESCE(SUM(in_tokens),0)+COALESCE(SUM(out_tokens),0)) DESC"
+        by_feature = c.execute(FQ.format(w), a).fetchall()
+        by_feature_all = c.execute(FQ.format("1=1")).fetchall()
         daily = c.execute(f"SELECT date(ts,'unixepoch','localtime') d, COUNT(*) n, SUM(in_tokens) i, SUM(out_tokens) o FROM usage WHERE {w} GROUP BY d ORDER BY d", a).fetchall()
         recent = c.execute(f"""SELECT g.*, u.username FROM usage g JOIN users u ON u.id=g.user_id WHERE {wq.replace('ts','g.ts').replace('user_id','g.user_id').replace('question','g.question').replace('answer','g.answer').replace('paper','g.paper')}
                  ORDER BY g.ts DESC LIMIT ?""", aq + [min(limit, 2000)]).fetchall()
@@ -623,6 +631,7 @@ async def admin_usage(req: Request, frm: str | None = None, to: str | None = Non
             "llm": {"provider": CFG["provider"], "model": CFG["anthropic_model"] if CFG["provider"] == "anthropic" else CFG["openai_model"]},
             "per_user": [dict(r) | {"cost": cost(r["i"], r["o"]), "all_total": alltime.get(r["id"], 0)} for r in per_user],
             "by_feature": [dict(r) | {"cost": cost(r["i"], r["o"])} for r in by_feature],
+            "by_feature_all": [dict(r) | {"cost": cost(r["i"], r["o"])} for r in by_feature_all],
             "daily": [dict(r) for r in daily],
             "recent": [{k: r[k] for k in r.keys() if k not in ("prompt_head", "answer")} | {"has_answer": bool(r["answer"]), "cost": cost(r["in_tokens"], r["out_tokens"])} for r in recent],
             "events": [dict(r) for r in events]}

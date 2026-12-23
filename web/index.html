@@ -23,6 +23,15 @@ button{cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.md{white-space:normal;line-height:1.7}.md>*:first-child{margin-top:0}.md .mdp{margin:0 0 8px}
+.md .mdh{margin:14px 0 6px;font-weight:700;color:light-dark(#1b2a5c,#cfd8ff)}.md h4.mdh{font-size:17px}.md h5.mdh{font-size:15px}.md h6.mdh{font-size:14px}
+.md .mdl{margin:4px 0 10px;padding-left:1.4em}.md .mdl li{margin:2px 0}
+.md .mdt{overflow-x:auto;margin:6px 0 12px}.md table{border-collapse:collapse;font-size:13px;min-width:100%}
+.md th,.md td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}.md th{background:light-dark(#eef1f6,#262a33);font-weight:700;white-space:nowrap}
+.md code{background:light-dark(#eef1f6,#262a33);border-radius:4px;padding:0 4px;font-size:.92em}.md hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.freenote{width:100%;box-sizing:border-box;min-height:120px;resize:vertical;font:inherit;font-size:15px;line-height:1.7;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--pane);color:var(--ink)}
+.freenote:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.hli.pnote .pnl{font-size:13px;font-weight:700;color:light-dark(#1b2a5c,#cfd8ff);margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -80,7 +89,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .teamov{position:fixed;inset:0;z-index:900;background:#0008;display:grid;place-items:center;padding:20px}.teamov[hidden]{display:none}
 .teambox{background:var(--pane);border-radius:14px;width:min(820px,100%);max-height:86vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px #0006}
 .teamhd{display:flex;gap:8px;align-items:center;margin-bottom:8px}.teamhd input{flex:0 1 260px;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--pane);color:var(--ink);font:inherit;font-size:14px}
-.tmgrp{margin:14px 0}.tmpaper{font-weight:700;margin-bottom:6px}
+.tmgrp{margin:14px 0}.tmmodes{display:flex;gap:6px;margin-top:8px}.seg2t{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg2t button{border:0;background:transparent;padding:8px 18px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;color:var(--ink)}.seg2t button.on{background:var(--navy);color:#fff}.tmmodes .ghost.on{border-color:var(--acc);color:var(--acc);background:var(--soft);font-weight:700}.tmpp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);opacity:.8}.tmpaper{font-weight:700;margin-bottom:6px}
 .fitem a.ghost{padding:4px 10px;font-size:13px;text-decoration:none;color:var(--ink)}
 .fup{margin-top:8px;font-size:13px;color:var(--mute)}.fup[hidden]{display:none}
 .tb .ti{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
@@ -158,13 +167,14 @@ a.figref:hover{text-decoration-style:solid}
 .att.show{display:flex}
 .att img{max-height:64px;max-width:160px;border:1px solid var(--line);border-radius:4px;background:#fff}
 .note{font-size:13px;color:var(--mute)}
-.tldr{font-size:17px;line-height:1.6;background:var(--soft);border-radius:10px;padding:14px 16px;margin:0 0 14px}
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:0 0 16px}
-.kpi div{background:var(--bg);border-radius:8px;padding:8px 10px}
-.kpi b{display:block;font:600 22px/1.15 "Pretendard Variable",Pretendard;color:var(--acc)}
-.kpi span{font-size:12px;color:var(--mute)}
-.row{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
-.row b{color:var(--mute);font-weight:600}
+.tldr{font-size:16px;line-height:1.75;background:light-dark(#F5F7FB,#20232a);border-left:4px solid var(--navy);border-radius:0 10px 10px 0;padding:14px 18px;margin:0 0 16px;color:var(--ink)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 20px}
+.kpi div{background:var(--pane);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.kpi span{font-size:13px;color:var(--mute);line-height:1.35;order:1}
+.kpi b{order:2;display:block;font:700 22px/1.25 "Pretendard Variable",Pretendard;color:light-dark(#1b2a5c,#cfd8ff);word-break:keep-all;overflow-wrap:anywhere}
+.kpi b.m{font-size:17px}.kpi b.l{font-size:15px;font-weight:600}
+.row{display:grid;grid-template-columns:5em minmax(0,1fr);gap:14px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.75}
+.row b{color:light-dark(#1b2a5c,#cfd8ff);font-weight:700}
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;margin:4px 0 10px}
 .legend i,.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
 .jl{display:flex;flex-wrap:wrap;gap:6px}
@@ -175,7 +185,7 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
 .ref{border-bottom:1px solid var(--line);padding:10px 0;font-size:14px}
 .ref.focus{background:var(--soft);margin:0 -10px;padding:10px}
 .ref .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.out{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:8px 10px;margin-top:8px;font-size:14px}
+.out{background:var(--bg);border-radius:8px;padding:8px 10px;margin-top:8px;font-size:14px}
 .out a,.msg a{color:var(--acc);word-break:break-all}
 .hli{border-bottom:1px solid var(--line);padding:10px 0}
 .hli q{display:block;padding-left:10px;border-left:4px solid;font-size:14px;quotes:none}
@@ -305,7 +315,7 @@ pre{background:var(--bg);padding:10px;border-radius:8px;font-size:12px;overflow-
 }
 </style>
 <div class="zoomov" id="zoomOv" hidden><div class="zbar"><span id="zInfo"></span><span class="zsp"></span><button id="zOut" title="축소 (-)">−</button><span id="zPct">100%</span><button id="zIn" title="확대 (+)">+</button><button id="zFitB" title="화면에 맞춤 (0)">맞춤</button><button id="zAsk" class="pri">질문에 넣기</button><button id="zSave">이미지 저장</button><button id="zClose" title="닫기 (Esc)">✕</button></div><div class="zstage" id="zStage"></div><div class="zhelp">휠: 확대·축소 · 드래그: 이동 · 더블클릭: 맞춤↔크게 · Esc: 닫기</div></div>
-<div class="teamov" id="teamOv" hidden><div class="teambox"><div class="teamhd"><b style="font-size:18px;flex:1">팀 자료실</b><input id="teamQ" placeholder="논문 제목·파일·이름 검색"><button class="ghost" id="teamX">닫기</button></div><p class="note" style="margin:0 0 10px">팀원들이 '팀 공유'로 올린 논문 리뷰 PPT·PDF·문서입니다. 논문별로 묶어 보여 줍니다.</p><div id="teamList"></div></div></div>
+<div class="teamov" id="teamOv" hidden><div class="teambox"><div class="teamhd"><b style="font-size:18px;flex:1">팀 자료실</b><input id="teamQ" placeholder="논문 제목·파일·이름 검색"><button class="ghost" id="teamX">닫기</button></div><div class="seg2t" id="teamKinds"></div><div class="tmmodes" id="teamModes"></div><p class="note" style="margin:6px 0 10px">팀원들이 공유한 논문과 리뷰 자료입니다. '논문'에서 팀원이 올린 PDF를 바로 보거나 내 논문으로 가져와 읽을 수 있습니다.</p><div id="teamList"></div></div></div>
 <div class="hint" id="hint">원문에서 궁금한 영역을 드래그하세요 · Esc 취소</div>
 <div class="toast" id="toast"></div>
 <div class="pop" id="pop"></div>
